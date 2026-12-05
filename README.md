@@ -270,6 +270,10 @@ The coach calls streaks of 5, 10, 15 and 20, the halfway point and the last 10 s
 
 **2SS lesson:** say "Friday, teach me 2SS" in the Range. The coach explains the two-shot strafe, then takes you through 3 steps: two shots only, burst then strafe, and 5 in a row with no spray. It watches your bursts, gives a hint when you spray or stand still, and goes to the next step when you do each step 5 times. The lesson counts as your warm-up. Say "Friday, stop the lesson" to stop it. The Routine page has the same lesson as text.
 
+**Guided warm-up:** say "Friday, start the warm-up" in the Range. It follows the 10-minute warm-up in Slayerkey's routine video, with the Vandal only: (1) 2SS at a wall, (2) practice bots with no strafe, firing two shots each time you stop, (3) medium-speed bots, stop and shoot, goal 25, (4) strafing bots, 2SS each time the bot stops. The coach counts your 2SS in stage 1 and moves on after 20. It cannot count bot kills, so say "Friday, next" when you finish stages 2, 3 and 4 (or it moves on after 4 minutes). At the end, your warm-up is marked as done. Then play 1 or 2 Deathmatches and take 9 of every 10 fights with 2SS.
+
+**Your 2SS score:** say "Friday, how's my 2SS?" at any time, also in a Deathmatch. The coach says how many of your bursts were a 2SS, against the goal of 90 percent.
+
 In matches, the coach counts 2SS too. Each round in the report has a **2SS** column ("3 of 8": 3 of 8 bursts were a 2SS), and the debrief tells the AI your 2SS numbers. The debug log has one `[2ss]` line for each burst.
 
 ### Twitch chat

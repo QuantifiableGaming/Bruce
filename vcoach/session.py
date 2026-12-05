@@ -262,6 +262,7 @@ class Session:
         self.challenge = None          # challenge.Challenge while a Range challenge runs
         self.strafe_game = None        # strafe_game.StrafeGame while the 2SS game runs
         self.lesson = None             # lesson.Lesson while the 2SS lesson runs
+        self.warmup_guide = None       # warmup.Warmup while the guided Range warm-up runs
         # The 30-day routine (reports/routine.json). Only in the live coach: replays must not change it.
         self.routine = None
         self.routine_check_t = -1e9
@@ -971,8 +972,14 @@ class Session:
         print(f"[2ss] {shots} shot{'s' if shots != 1 else ''}: "
               + {"2ss": "2SS (burst, then a strafe)", "still": "no strafe after the burst",
                  "spray": "a spray (4 shots or more)"}[kind])
+        if self.warmup_guide is not None:
+            line = self.warmup_guide.add(kind, self.now)
+            if line:
+                self._say(line)
+            self._warmup_finished()
+            return
         if self.lesson is not None:
-            for line in self.lesson.add(kind):
+            for line in self.lesson.add(kind, self.now):
                 self._say(line)
             print(f"[lesson] {self.lesson.progress()}")
             if self.lesson.done:
@@ -987,6 +994,53 @@ class Session:
         if line:
             self._say(line)
 
+    def _warmup_command(self, arg):
+        from .warmup import Warmup
+
+        if arg == "stop":
+            self._say("Warm-up stopped." if self.warmup_guide else "No warm-up is running.")
+            self.warmup_guide = None
+            return
+        if self.analyzer.match.in_match:
+            self._say("The guided warm-up is for the Range. Start it there.")
+            return
+        self.lesson = self.strafe_game = None
+        self.warmup_guide = Warmup(self.now)
+        print("[warmup] Guided warm-up started.")
+        self._say(self.warmup_guide.start())
+
+    def _warmup_finished(self):
+        w = self.warmup_guide
+        if w is None:
+            return
+        print(f"[warmup] {w.progress()}")
+        if w.done:
+            self.warmup_guide = None
+            if self.routine:
+                self.routine.mark_warmup()
+
+    def _next_command(self):
+        if self.warmup_guide is not None:
+            self._say(self.warmup_guide.next(self.now))
+            self._warmup_finished()
+        else:
+            self._say("Nothing to move on from. Say Friday, start the warm-up, in the Range.")
+
+    def _twoss_stats(self):
+        """Your 2SS so far: this round (or this Deathmatch) and this match."""
+        rounds = self.analyzer.rounds + [self.analyzer.round]
+        judged = sum(r.twoss_judged for r in rounds)
+        if judged < 3:
+            self._say("Not enough bursts yet. I need a few more fights, with the key reader on.")
+            return
+        good = sum(r.twoss for r in rounds)
+        pct = round(100 * good / judged)
+        sprays = sum(r.twoss_sprays for r in rounds)
+        text = f"{good} of {judged} bursts were a 2SS. That is {pct} percent. The goal in Deathmatch is 90."
+        if sprays:
+            text += f" {sprays} spray{'s' if sprays != 1 else ''}."
+        self._say(text)
+
     def _lesson_command(self, arg):
         from .lesson import Lesson
 
@@ -1000,7 +1054,7 @@ class Session:
         if not self.analyzer._keys_on():
             self._say("The lesson needs the key reader. Press a key or click once, then ask again.")
             return
-        self.strafe_game = None
+        self.strafe_game = self.warmup_guide = None
         self.lesson = Lesson()
         print("[lesson] 2SS lesson started.")
         for line in self.lesson.start():
@@ -1020,7 +1074,7 @@ class Session:
             self._say("The strafe game needs the key reader. Press a key or click once, then start it again.")
             return
         secs = int((self.cfg.get("strafe_game") or {}).get("seconds", 60))
-        self.lesson = None
+        self.lesson = self.warmup_guide = None
         self.strafe_game = StrafeGame(self.now, secs)
         print(f"[2ss] Strafe game started: {secs} seconds.")
         self._say(f"Strafe game. {secs} seconds. Two shots, strafe, two shots, strafe. Go.")
@@ -1050,6 +1104,15 @@ class Session:
         """Once a frame: the strafe game clock, and the routine (start of day, Deathmatch warm-up)."""
         if self.lesson is not None and self.analyzer.match.in_match:
             self.lesson = None
+        w = self.warmup_guide
+        if w is not None:
+            if self.analyzer.match.in_match:
+                self.warmup_guide = None
+            else:
+                line = w.tick(t)
+                if line:
+                    self._say(line)
+                    self._warmup_finished()
         g = self.strafe_game
         if g is not None:
             if self.analyzer.match.in_match:
@@ -1207,7 +1270,7 @@ class Session:
     CHAT = "\x00chat:"                   # ... and "Hey Bruce" (chat mode) with this.
     # In chat mode these still work as commands. Anything else is chat.
     CHAT_COMMANDS = {"wake", "mute", "unmute", "help", "repeat", "replay", "slowmo", "challenge", "mark", "personality",
-                     "strafe_game", "lesson", "set_focus", "plan", "journal", "warmup", "checkin",
+                     "strafe_game", "lesson", "warmup_guide", "next", "twoss_stats", "set_focus", "plan", "journal", "warmup", "checkin",
                      "remember", "forget", "profile", "roast", "hype_me", "rate", "recap", "intro", "outro"}
     IGNORE_FOLLOW_UPS = {"ok", "okay", "yeah", "yes", "no", "thanks", "thank you", "cheers", "cool", "nice", "huh",
                          "right", "alright", "sure", "mm", "the", "a"}
@@ -1250,6 +1313,12 @@ class Session:
             self._strafe_command(arg)
         elif intent == "lesson":
             self._lesson_command(arg)
+        elif intent == "warmup_guide":
+            self._warmup_command(arg)
+        elif intent == "next":
+            self._next_command()
+        elif intent == "twoss_stats":
+            self._twoss_stats()
         elif intent in ("set_focus", "plan", "journal", "warmup", "checkin"):
             self._routine_command(intent, arg)
         elif intent in ("remember", "forget", "profile"):

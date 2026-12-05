@@ -51,7 +51,7 @@ You can also double-click **Valorant Coach** to start the coach without the pane
 1. Open the **Routine** page in the Control Panel.
 2. Type your rank, your goal and your main agent. Click **Start today**, then **Save plan**.
 3. Before you play, say "Friday, my focus is ..." and "Friday, I feel ...".
-4. Warm up with a Deathmatch, or say "Friday, start the strafe game" in the Range.
+4. In the Range, say "Friday, start the warm-up" (10 minutes). Then play a Deathmatch. Say "Friday, how's my 2SS?" to check your 2SS percent.
 
 ## Update to a new version
 

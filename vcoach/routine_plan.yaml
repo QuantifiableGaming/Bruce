@@ -3,8 +3,8 @@
 # You can change this file. Each day has a focus (a few words) and an action (one or two sentences).
 
 weeks:
-  1: {name: Fundamentals, base: "Stay on one agent. Play a Deathmatch before you play ranked."}
-  2: {name: Fighting, base: "Warm up with 1 Sheriff Deathmatch for crosshair placement and 1 Vandal Deathmatch for 2SS."}
+  1: {name: Fundamentals, base: "Stay on one agent. Do the Range warm-up, then a Deathmatch, before you play ranked."}
+  2: {name: Fighting, base: "Warm up with 1 Sheriff Deathmatch for crosshair placement and 1 Vandal Deathmatch for 2SS. Take 9 of every 10 Deathmatch fights with 2SS."}
   3: {name: Game sense, base: "Use four lenses: the minimap, abilities, teammates and timings."}
   4: {name: Mental, base: "Journal before and after you play. Say: Friday, I feel, then your answer."}
   5: {name: Finish the loop, base: "Look back at the month, then plan the next 30 days."}

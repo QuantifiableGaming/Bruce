@@ -3,7 +3,8 @@ import re
 
 # Commands that never give performance guidance. They run at once, even mid-round.
 INSTANT = {"mute", "unmute", "personality", "help", "repeat", "wake", "mark", "intro", "outro", "replay", "slowmo",
-           "challenge", "strafe_game", "lesson", "set_focus", "plan", "journal", "warmup", "checkin"}
+           "challenge", "strafe_game", "lesson", "set_focus", "plan", "journal", "warmup", "checkin", "warmup_guide",
+           "next", "twoss_stats"}
 # Commands for content creators. mark, intro and outro run at once. roast, hype, rate and recap
 # talk about your play, so they wait for the end of the round like the coaching answers.
 CREATOR = {"mark", "replay", "slowmo", "intro", "outro", "roast", "hype_me", "rate", "recap"}
@@ -58,7 +59,8 @@ HELP_TEXT = ("Say Hey {coach} to chat about anything. "
              "mute, unmute, or switch to a personality. To keep a fact about you: remember that, then the fact. "
              "Also: what do you know about me, and forget that. For your routine: my focus is, then the focus, "
              "what's my focus, I feel, then how you feel, journal, then a note, and check in. "
-             "In the Range: start the challenge, start the strafe game, and teach me two s s. For videos: mark that, replay that, slow mo, rate that round, roast me, "
+             "In the Range: start the warm up, next, start the challenge, start the strafe game, and teach me two s s. "
+             "Any time: how's my two s s. For videos: mark that, replay that, slow mo, rate that round, roast me, "
              "hype me up, recap, say hi, and sign off.")
 
 # Words the speech recognizer often hears instead of the real word.
@@ -124,6 +126,16 @@ def parse(text, personalities):
         return ("plan", None)
     if _has(t, ["weekly check in", "week check in", "check in", "checkin", "weekly review"]):
         return ("checkin", None)
+    if _has(t, ["stop the warm up", "stop the warmup", "cancel the warm up", "end the warm up", "stop warm up",
+                "stop warmup"]):
+        return ("warmup_guide", "stop")
+    if _has(t, ["start the warm up", "start the warmup", "start my warm up", "start my warmup", "start warm up",
+                "start warmup", "warm up routine", "warmup routine", "range warm up", "guide my warm up",
+                "do the warm up", "let's warm up", "begin the warm up"]):
+        return ("warmup_guide", "start")
+    if t.strip() in {"next", "next stage", "next step", "skip", "i'm ready", "ready", "done", "i'm done", "finished",
+                     "go next", "move on"}:
+        return ("next", None)
     if _has(t, ["warm up done", "warmup done", "i did my warm up", "i warmed up", "i played deathmatch",
                 "i did deathmatch", "warm up is done"]):
         return ("warmup", None)
@@ -139,6 +151,9 @@ def parse(text, personalities):
     # The 2SS game. The speech text has no digits: "2SS" is heard as "two s s".
     game = ["strafe game", "two s s", "two ss", "too s s", "to s s", "two s's", "two esses", "burst game",
             "two shot strafe", "two shot game", "ss"]
+    if _has(t, game + ["two shot"]) and _has(t, ["how's my", "how is my", "my", "score", "percent", "rate",
+                                                 "how am i"]) and not _has(t, ["start", "teach", "lesson"]):
+        return ("twoss_stats", None)
     if _has(t, ["stop the lesson", "cancel the lesson", "end the lesson", "stop lesson", "quit the lesson"]):
         return ("lesson", "stop")
     lesson = ["teach me", "lesson", "explain", "how do i", "what is", "what's", "show me how"]

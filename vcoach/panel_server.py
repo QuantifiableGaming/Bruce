@@ -422,6 +422,9 @@ class PanelServer(EditorServer):
         from .lesson import text_lesson
 
         info["lesson"] = text_lesson()
+        from .warmup import text_warmup
+
+        info["warmup"] = text_warmup()
         week = info.get("checkin_due")
         if week:
             a, b = r.week_dates(week)

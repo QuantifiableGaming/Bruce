@@ -33,6 +33,10 @@ GROUPS = [
          "journal, then your note"),
         ("{coach}, check in", "The weekly check-in: what improved, and what keeps repeating.", "weekly check in"),
         ("{coach}, warm up done", "Marks your warm-up when you did not play a Deathmatch.", "I warmed up"),
+        ("{coach}, start the warm-up", "In the Range: the 10-minute warm-up from Slayerkey's video, in 4 stages. "
+                                       "Say \"{coach}, next\" to finish a bot stage.",
+         "stop the warm-up, next"),
+        ("{coach}, how's my 2SS?", "Your 2SS percent this match or Deathmatch. The goal is 90.", "my 2SS score"),
         ("{coach}, teach me 2SS", "In the Range: a guided 2SS lesson in 3 steps. The coach watches your bursts and "
                                   "goes to the next step when you do each step 5 times.",
          "2SS lesson, explain 2SS, stop the lesson"),
