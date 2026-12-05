@@ -231,6 +231,9 @@ MODE_WORDS = ["SWIFTPLAY", "UNRATED", "COMPETITIVE", "DEATHMATCH", "SPIKE", "ESC
 # Words for the game mode of the match. Not "SPIKE": the banner shows "SPIKE PLANTED" in each mode (19 Nov).
 GAME_MODES = ["COMPETITIVE", "UNRATED", "SWIFTPLAY", "PREMIER", "DEATHMATCH", "SPIKERUSH", "ESCALATION",
               "REPLICATION", "SKIRMISH", "CUSTOM"]
+# Map names (valorant.fandom.com/wiki/Maps, 5 Dec 2026). The map banner and agent select show "<MAP> <MODE>".
+MAPS = ["ABYSS", "ASCENT", "BIND", "BREEZE", "CORRODE", "FRACTURE", "HAVEN", "ICEBOX", "LOTUS", "PEARL", "SPLIT",
+        "SUNSET", "DISTRICT", "KASBAH", "PIAZZA", "DRIFT", "GLITCH"]
 RESULT_WORDS = ["VICTORY", "DEFEAT", "DRAW"]
 CREDIT_WORDS = ["CLUTCH", "ACE", "FLAWLESS", "THRIFTY"]
 BUY_WORDS = ["BUY PHASE", "MATCH POINT", "PRESS BUY"]
@@ -246,6 +249,20 @@ def is_buy_text(text):
         return True
     phase = any(w.startswith("PHA") or w.endswith("HASE") for w in words)
     return ("PRESS" in words and (phase or "BUY" in words)) or ("BUY" in words and phase)
+
+
+def find_map(text):
+    """The map name in a line such as "PEARL SWIFTPLAY", or None. A near miss counts ("C0RRODE")."""
+    import difflib
+
+    for word in str(text or "").upper().replace("0", "O").split():
+        if word in MAPS:
+            return word.capitalize()
+        if len(word) >= 4:
+            close = difflib.get_close_matches(word, MAPS, n=1, cutoff=0.8)
+            if close:
+                return close[0].capitalize()
+    return None
 
 
 def find_agent(text):
@@ -384,6 +401,7 @@ class MatchTracker:
         self.agent = None            # (name, role, first seen time)
         self.agent_said = False
         self.mode = None             # The game mode word from the screen (COMPETITIVE, UNRATED, SWIFTPLAY ...).
+        self.map = None              # The map name from the screen (PEARL, BIND ...).
 
     # ---------- helpers ----------
     @staticmethod
@@ -491,6 +509,9 @@ class MatchTracker:
         word = self._has(text.replace("SWIFT PLAY", "SWIFTPLAY").replace("SPIKE RUSH", "SPIKERUSH"), GAME_MODES)
         if word:
             self.mode = word
+            name = find_map(text)
+            if name:
+                self.map = name
 
     def on_banner(self, t, text):
         events = self.poll(t)
@@ -534,6 +555,7 @@ class MatchTracker:
             if t - self.last_agent_select_t > 180:
                 self.last_agent_select_t = t
                 self.agent, self.agent_said = None, False
+                self.map = None
                 self.score, self.candidate, self.in_match, self.waiting = None, None, False, False
                 events.append(("agent_select", {}))
             self.agent_select_seen_t = t

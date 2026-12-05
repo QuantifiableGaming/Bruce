@@ -1,0 +1,42 @@
+# The 30-day plan for the Routine page and the coach.
+# Based on Slayerkey's SkyHigh Routine ("30-Day Valorant Rank-Up Routine"), written short in our own words.
+# You can change this file. Each day has a focus (a few words) and an action (one or two sentences).
+
+weeks:
+  1: {name: Fundamentals, base: "Stay on one agent. Play a Deathmatch before you play ranked."}
+  2: {name: Fighting, base: "Warm up with 1 Sheriff Deathmatch for crosshair placement and 1 Vandal Deathmatch for 2SS."}
+  3: {name: Game sense, base: "Use four lenses: the minimap, abilities, teammates and timings."}
+  4: {name: Mental, base: "Journal before and after you play. Say: Friday, I feel, then your answer."}
+  5: {name: Finish the loop, base: "Look back at the month, then plan the next 30 days."}
+
+days:
+  1: {focus: Pick your agent, action: "Choose one main agent and stay on it, even after a bad game."}
+  2: {focus: Check your stats, action: "Look at your win rate, and at the maps that lose you the most. The Routine page has a map table."}
+  3: {focus: Find a duo, action: "Find a player near your rank who also wants to improve."}
+  4: {focus: Build your game-day routine, action: "Decide your warm-up, how many games you play, your stop rule, and how you review."}
+  5: {focus: Rule of 2, action: "Know the score each round. Behind by 2, look for a fight. Ahead by 2, play with your team."}
+  6: {focus: 2SS, action: "Two-shot burst, strafe, two-shot burst, strafe. Stay accurate, but do not stand still."}
+  7: {focus: LEAD, action: "Before each round, think about the last round, the economy, the abilities and the direction."}
+  8: {focus: Slow 2SS, action: "Make the burst, stop and strafe rhythm clean before you make it fast."}
+  9: {focus: Crosshair placement, action: "Before you enter a space, put your crosshair where an enemy can appear."}
+  10: {focus: 2SS under pressure, action: "Keep your 2SS when an enemy shoots first. Do not panic spray."}
+  11: {focus: Find the next player, action: "After each kill, think about where the next enemy can be."}
+  12: {focus: Flick and adjust, action: "Put the crosshair on the head before you shoot. Accuracy before speed."}
+  13: {focus: Combine the pieces, action: "Crosshair placement before the fight, 2SS in the fight, then get ready for the next enemy."}
+  14: {focus: Fighting review, action: "Watch a bad match. Find the fight problem that repeats."}
+  15: {focus: Study a pro, action: "Watch a strong player on your agent. Pause at each fight and ask what they knew."}
+  16: {focus: Minimap, action: "Use the minimap to find space, teammates and missing enemies."}
+  17: {focus: Review your own game, action: "Watch your own game. Judge only what you knew at that moment."}
+  18: {focus: Abilities, action: "Before a fight, ask which ability can give you an advantage."}
+  19: {focus: Review another player, action: "Watch a player near your rank on your agent. Compare their choices with yours."}
+  20: {focus: Teammates and timings, action: "Ask where a teammate can help you, and when a fight becomes stronger."}
+  21: {focus: Study a pro again, action: "Watch a pro on your agent again. What do you see now that you did not see on day 15?"}
+  22: {focus: Notice your triggers, action: "Write down what takes you out of flow."}
+  23: {focus: Understand yourself, action: "Change 'I am playing badly' into one thing that you can fix."}
+  24: {focus: Understand teammates, action: "Stop thinking about what a teammate did wrong. Ask what you can do now."}
+  25: {focus: Your future-rank self, action: "Think like the player who already reached your goal rank."}
+  26: {focus: Is this helping, action: "Keep the practice that helps in ranked. Drop the rest."}
+  27: {focus: Tilt recovery, action: "Set your stop rule before you queue. Stop when you no longer learn."}
+  28: {focus: Mental review, action: "Read your journal. Find one pattern that helps you and one that hurts you."}
+  29: {focus: Final review, action: "Compare a recent match with the start of the month. Write down the biggest change."}
+  30: {focus: Plan the next 30 days, action: "Pick the next problem that matters most, and start a new cycle."}

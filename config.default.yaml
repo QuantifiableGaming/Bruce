@@ -161,6 +161,9 @@ ai:
 challenge:                     # "Bruce, start the challenge" in the Range: stops scored. Best with the movement keys on.
   shots: 20
 
+strafe_game:                   # "Friday, start the strafe game" in the Range: 2SS (two shots, strafe) scored. Needs the key reader.
+  seconds: 60
+
 twitch:                        # Twitch chat: !vote <personality> and !coach. See "Twitch chat" in README.md.
   enabled: false
   channel: ""                  # Your Twitch channel name.

@@ -258,6 +258,18 @@ Say "Bruce, start the challenge" in the Range. Then strafe, stop, and shoot 20 t
 
 Shots that you fire while you stand still do not count. At the end, the coach says your score and compares it with your best and your last challenge. It also saves a result card for a Short (a 1080 x 1920 picture) in `reports\challenges`, and a line in `reports\challenges.jsonl`. Change the number of stops on the Settings page. The challenge works only outside a match, and a match that starts ends the challenge.
 
+### 2SS strafe game
+
+2SS is the two-shot strafe from Slayerkey's SkyHigh Routine: fire a short burst (2 shots), strafe with A or D, fire again, strafe again. Say "Friday, start the strafe game" in the Range. The game runs for 60 seconds. Turn off Infinite Ammo first, because the coach counts shots from the ammo number. The coach scores each burst:
+
+- **2SS:** 1 to 3 shots, then an A or D press within 0.6 seconds. 10 points, plus 2 points for each 2SS before it in the streak (up to 10 more).
+- **No strafe:** a short burst with no strafe after it. 0 points, and the streak ends.
+- **Spray:** 4 shots or more. Minus 5 points, and the streak ends.
+
+The coach calls streaks of 5, 10, 15 and 20, the halfway point and the last 10 seconds. At the end, it says your score and compares it with your best. It saves a result card in `reports\challenges` and a line in `reports\strafe_games.jsonl`. The game also counts as your warm-up for the 30-day routine. Say "Friday, stop the strafe game" to stop it. Change the time with `strafe_game.seconds` in config.yaml.
+
+In matches, the coach counts 2SS too. Each round in the report has a **2SS** column ("3 of 8": 3 of 8 bursts were a 2SS), and the debrief tells the AI your 2SS numbers. The debug log has one `[2ss]` line for each burst.
+
 ### Twitch chat
 
 The coach can read your Twitch chat. Turn it on in the Control Panel: **Settings > Twitch chat**, and type your channel name. Reading chat needs no account.
@@ -407,6 +419,28 @@ After each match, the coach adds one line to `reports\history.jsonl`. The debrie
 **Scoreboard numbers:** after a match, open the **SUMMARY** tab while the coach still runs. The coach finds your own line (the yellow stripe at the left edge) and reads your combat score, kills / deaths / assists, trades, first bloods, plants and defuses. It adds them to the match report and the Progress table. It needs the same numbers in two readings in a row, and it waits up to 10 minutes after the match.
 
 Reports from before this version are not in the history, because older versions counted some things wrong (deaths, false sprays, moving shots).
+
+## 30-day routine
+
+The **Routine** page of the Control Panel follows Slayerkey's SkyHigh Routine ("30-Day Valorant Rank-Up Routine"). The plan is in `vcoach\routine_plan.yaml`, and your own data is in `reports\routine.json`.
+
+1. Open the Routine page. Type your current rank, your 30-day goal and your main agent.
+2. Click **Start today**, or type a start date.
+3. Set your block size (games before a reset) and your stop rule. Click **Save plan**.
+
+What the coach does with the plan:
+
+- **Day and focus:** at the first coach start of each day, the coach says the plan day, its focus and its action. Then it asks how you feel.
+- **Session focus:** say "Friday, my focus is ..." or type it on the Routine page. Without one, the plan's focus for the day is the session focus. Every 3 rounds, the AI line reminds you of it as a habit. The debrief asks you to rate it from 1 to 10. The report shows it.
+- **Journal:** say "Friday, I feel ..." or "Friday, journal ...". Before your first game of the day, a note is a "before" note. After it, a note is an "after" note. Notes go in the routine and in the match report.
+- **Reset after a block:** after your block of games (3 by default), the coach asks the two reset questions from the plan.
+- **Stop rule:** after the number of losses in a row (2 by default), or the number of games a day that you set, the coach reminds you of your stop rule.
+- **Main agent:** when you lock in another agent, the coach reminds you of your main agent. It says so more strongly when you change agent after a loss.
+- **Warm-up:** before your first Competitive or Premier game of the day, the coach checks that you played a Deathmatch or the strafe game. If you warmed up another way, say "Friday, warm up done".
+- **Maps:** the coach reads the map name from the map banner and saves it in the history. The Routine page shows your win rate on each map, worst first.
+- **Weekly check-in:** at the end of each week, the coach fills in "What improved?" and "What mistake keeps repeating?" from your numbers. You answer the other two questions on the Routine page. Your answer to "What is the ONE focus for next week?" becomes your session focus. Say "Friday, check in" to hear it.
+
+The coach gives no tactics. The plan days for the Rule of 2 and LEAD are your own plan for the day: the coach says them at the start of the day, and the round reminders are only about the habit.
 
 ## Share the coach with a friend
 

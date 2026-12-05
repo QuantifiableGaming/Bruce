@@ -25,6 +25,18 @@ GROUPS = [
         ("{coach}, what do you know about me?", "Reads the facts that you asked it to remember.", "what do you remember"),
         ("{coach}, forget that", "Removes the last fact.", "forget it, forget the last thing"),
     ]),
+    ("30-day routine", [
+        ("{coach}, my focus is ...", "Sets your session focus. The coach reminds you between rounds.",
+         "focus on ..., I'm focusing on ..."),
+        ("{coach}, what's my focus?", "The plan day, its focus and your session focus.", "what's the plan, what day is it"),
+        ("{coach}, I feel ...", "A journal note. Before your first game it is the \"before\" note, after it the \"after\" note.",
+         "journal, then your note"),
+        ("{coach}, check in", "The weekly check-in: what improved, and what keeps repeating.", "weekly check in"),
+        ("{coach}, warm up done", "Marks your warm-up when you did not play a Deathmatch.", "I warmed up"),
+        ("{coach}, start the strafe game", "In the Range: 60 seconds of 2SS (two shots, strafe), scored, with a "
+                                           "result card. Turn off Infinite Ammo first.",
+         "start two s s, stop the strafe game"),
+    ]),
     ("Content creator", [
         ("{coach}, mark that", "Notes the moment in the match report. Presses your clip hotkey if you set one.",
          "clip that, bookmark"),
@@ -43,7 +55,7 @@ GROUPS = [
 NOTES = [
     "The coach talks only between rounds, in the buy phase and in menus. It gives no tips in a live round.",
     "A coaching question in a live round gets its answer after the round.",
-    "Mute, unmute, personality, help, mark, replay, slow mo, challenge, say hi and sign off work at once.",
+    "Mute, unmute, personality, help, mark, replay, slow mo, challenge, strafe game, the routine commands, say hi and sign off work at once.",
 ]
 
 

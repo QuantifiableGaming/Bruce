@@ -19,8 +19,10 @@ METRICS = {
     "deaths": ("deaths per round", lambda m: _rate(m["deaths"], m["rounds"], pct=False), True, ("rounds", 5)),
     "no_counter": ("stops without a counter-strafe", lambda m: _rate(m["stops"] - m["counter"], m["stops"]), True, ("stops", 5)),
     "bad_reloads": ("bad reloads per round", lambda m: _rate(m["bad_reloads"], m["rounds"], pct=False), True, ("rounds", 5)),
+    # 2SS (two-shot strafe): short bursts followed by a strafe, of all judged bursts. Bigger is better.
+    "twoss": ("bursts with a 2SS", lambda m: _rate(m["twoss"], m["twoss_judged"]), False, ("twoss_judged", 5)),
 }
-PERCENT = ("moving", "long_sprays", "no_counter")
+PERCENT = ("moving", "long_sprays", "no_counter", "twoss")
 
 
 def _rate(part, whole, pct=True):
@@ -57,9 +59,9 @@ def same_kind(entries, mode):
     return [e for e in entries if mode_kind(e.get("mode")) == kind]
 
 
-def summarize(rounds, result, won, lost, personality=None, when=None, mode=None):
+def summarize(rounds, result, won, lost, personality=None, when=None, mode=None, agent=None, map_name=None):
     """One history line from the RoundStats of one match."""
-    s = lambda k: sum(getattr(r, k) for r in rounds)
+    s = lambda k: sum(getattr(r, k, 0) for r in rounds)
     offsets = [o for r in rounds for o in r.crosshair_offsets]
     return {
         "date": (when or datetime.now()).strftime("%Y-%m-%d %H:%M"),
@@ -69,6 +71,8 @@ def summarize(rounds, result, won, lost, personality=None, when=None, mode=None)
         "stops": s("stops"), "counter": s("counter_stops"),
         "fights": len(offsets), "crosshair": round(median(offsets), 1) if offsets else None,
         "personality": personality or "", "mode": (mode or "").lower(),
+        "twoss": s("twoss"), "twoss_judged": s("twoss_judged"), "twoss_sprays": s("twoss_sprays"),
+        "agent": agent or "", "map": map_name or "",
     }
 
 
@@ -169,6 +173,7 @@ def table(entries, last=20):
                      "score": f"{e.get('won', 0)}-{e.get('lost', 0)}", "rounds": e.get("rounds", 0), **r,
                      "crosshair": e.get("crosshair"), "combat": e.get("board_score"),
                      "mode": mode_name(e.get("mode")), "kind": mode_kind(e.get("mode")),
+                     "map": e.get("map", ""), "agent": e.get("agent", ""),
                      "kda": (f"{e['board_kills']}/{e['board_deaths']}/{e['board_assists']}"
                              if "board_kills" in e else None)})
     return rows
@@ -188,3 +193,70 @@ def update_last(fields, path=PATH):
         for e in entries:
             f.write(json.dumps(e) + "\n")
     os.replace(tmp, path)
+
+
+def map_rates(entries, mode_kind_filter=None):
+    """Win rate for each map, worst first: [{"map", "played", "won", "lost", "rate"}]. Only matches with a map name."""
+    maps = {}
+    for e in matches(entries):
+        name = e.get("map")
+        if not name or e.get("result") not in ("VICTORY", "DEFEAT"):
+            continue
+        if mode_kind_filter and mode_kind(e.get("mode")) != mode_kind_filter:
+            continue
+        m = maps.setdefault(name, {"map": name, "played": 0, "won": 0, "lost": 0})
+        m["played"] += 1
+        m["won" if e["result"] == "VICTORY" else "lost"] += 1
+    out = list(maps.values())
+    for m in out:
+        m["rate"] = round(100 * m["won"] / m["played"])
+    return sorted(out, key=lambda m: (m["rate"], -m["played"]))
+
+
+def week_review(entries, start, end):
+    """The weekly check-in from the numbers: (what improved, what keeps repeating), each a sentence or None.
+
+    start and end are dates. The week is compared with the matches before it.
+    """
+    def day(e):
+        try:
+            return datetime.strptime(e.get("date", "")[:10], "%Y-%m-%d").date()
+        except ValueError:
+            return None
+    ms = matches(entries)
+    week = [e for e in ms if day(e) and start <= day(e) <= end]
+    before = [e for e in ms if day(e) and day(e) < start][-10:]
+    if not week:
+        return None, None
+    def avg(group, name):
+        vals = [rates(e)[name] for e in group]
+        vals = [v for v in vals if v is not None]
+        return sum(vals) / len(vals) if vals else None
+    improved, best = None, 0
+    for name, (label, _, smaller_better, _) in METRICS.items():
+        a, b = avg(before, name), avg(week, name)
+        if a is None or b is None:
+            continue
+        gain = (a - b) if smaller_better else (b - a)
+        size = gain if name in PERCENT else gain * 100
+        if size > best and size >= 5:
+            unit = " percent" if name in PERCENT else ""
+            improved, best = f"{label.capitalize()}: {round(b, 1) if unit == '' else round(b)}{unit}, from {round(a, 1) if unit == '' else round(a)}{unit}.", size
+    # What repeats: the metric that is worst against its goal most often this week.
+    limits = {"moving": 30, "long_sprays": 20, "no_counter": 60, "twoss": None}
+    counts = {}
+    for e in week:
+        r = rates(e)
+        for name, limit in limits.items():
+            v = r.get(name)
+            if v is None:
+                continue
+            bad = (v < 30) if name == "twoss" else (v > limit)
+            if bad:
+                counts[name] = counts.get(name, 0) + 1
+    repeating = None
+    if counts:
+        name = max(counts, key=counts.get)
+        repeating = f"Too many {METRICS[name][0]} in {counts[name]} of {len(week)} matches." if name != "twoss" else \
+            f"Few bursts with a 2SS in {counts[name]} of {len(week)} matches."
+    return improved, repeating

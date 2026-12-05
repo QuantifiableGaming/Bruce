@@ -149,6 +149,7 @@
     <button data-p="voice"><span class="ico">&#127908;</span>Voice &amp; mic</button>
     <button data-p="ai"><span class="ico">&#10022;</span>AI coach</button>
     <button data-p="settings"><span class="ico">&#9881;</span>Settings</button>
+    <button data-p="routine"><span class="ico">&#128197;</span>Routine</button>
     <button data-p="reports"><span class="ico">&#9776;</span>Reports</button>
     <button data-p="commands"><span class="ico">&#128483;</span>Commands</button>
     <button data-p="help"><span class="ico">?</span>Help</button>
@@ -350,6 +351,45 @@
     </section>
 
     <!-- REPORTS -->
+    <section class="page" id="p-routine">
+      <h1>30-day routine</h1>
+      <p class="sub">Based on Slayerkey's SkyHigh Routine. Set your start date, and the coach follows the plan: it says the day's focus at the first start of the day, reminds you of your session focus between rounds, asks the reset questions after a block of games, and keeps your stop rule.</p>
+      <div class="grid2">
+        <div class="card" id="rtToday"></div>
+        <div class="card">
+          <h2>Your plan</h2>
+          <div class="srow"><label>Start date</label><div class="ctl"><input type="text" id="rtStart" placeholder="2026-12-05"></div></div>
+          <div class="srow"><label>Current rank</label><div class="ctl"><input type="text" id="rtRank" placeholder="Bronze 2"></div></div>
+          <div class="srow"><label>30-day goal</label><div class="ctl"><input type="text" id="rtGoal" placeholder="Silver 2"></div></div>
+          <div class="srow"><label>Main agent</label><div class="ctl"><input type="text" id="rtAgent" placeholder="Cypher"></div></div>
+          <div class="srow"><label>Games in a block (then a reset)</label><div class="ctl"><input type="number" id="rtBlock" min="0" max="20"></div></div>
+          <div class="srow"><label>Stop rule: losses in a row (0 = off)</label><div class="ctl"><input type="number" id="rtLoss" min="0" max="20"></div></div>
+          <div class="srow"><label>Stop rule: games a day (0 = off)</label><div class="ctl"><input type="number" id="rtGames" min="0" max="20"></div></div>
+          <div style="display:flex; gap:8px"><button class="btn primary" id="rtSave">Save plan</button><button class="btn" id="rtToday1">Start today</button></div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <h2>Session</h2>
+          <div class="srow"><label>Session focus</label><div class="ctl"><input type="text" id="rtFocus" placeholder="Prepare my crosshair before every peek"></div></div>
+          <div style="display:flex; gap:8px; margin-bottom:12px"><button class="btn" id="rtFocusSave">Set focus</button></div>
+          <div class="srow"><label>Journal note</label><div class="ctl"><input type="text" id="rtNote" placeholder="How do I feel right now?"></div></div>
+          <div style="display:flex; gap:8px"><button class="btn" id="rtNoteSave">Add note</button></div>
+          <div id="rtSession" class="md" style="margin-top:12px"></div>
+        </div>
+        <div class="card md">
+          <h2>Maps</h2>
+          <p class="note">Your win rate on each map, worst first. Matches from before 5 Dec have no map name.</p>
+          <div id="rtMaps"></div>
+          <h2>2SS strafe game</h2>
+          <p class="note">In the Range, say "Friday, start the strafe game". Turn off Infinite Ammo first.</p>
+          <div id="rtStrafe"></div>
+        </div>
+      </div>
+      <div class="card" id="rtCheckin"></div>
+      <div class="card md"><h2>The 30 days</h2><div id="rtPlan" style="overflow-x:auto"></div></div>
+    </section>
+
     <section class="page" id="p-reports">
       <h1>Match reports</h1>
       <p class="sub">The coach saves one report per match: the result, the stats for each round, and what it said.</p>
@@ -450,6 +490,7 @@ function go(page) {
   if (page === "voice") loadVoice();
   if (page === "settings") { loadSettings(); loadVoice(); loadEleven(); }
   if (page === "reports") loadReports();
+  if (page === "routine") loadRoutine();
   if (page === "help") loadHelp();
   if (page === "ai") loadAI();
   if (page === "personality") renderPersonalities();
@@ -539,6 +580,64 @@ document.addEventListener("click", (e) => {
   const notes = { install_tesseract: "Click Yes if Windows asks. Keep the default install folder." };
   runTask(b.dataset.run, { title: titles[b.dataset.run], note: notes[b.dataset.run] || "" });
 });
+
+// ---------- 30-day routine ----------
+let RT = null;
+async function loadRoutine() {
+  RT = await api("/api/routine"); if (!RT) return;
+  const st = RT.settings, t = RT.today;
+  $("rtStart").value = st.start_date || ""; $("rtRank").value = st.rank || ""; $("rtGoal").value = st.goal || "";
+  $("rtAgent").value = st.main_agent || ""; $("rtBlock").value = st.block_games ?? 3;
+  $("rtLoss").value = st.stop_losses_in_row ?? 2; $("rtGames").value = st.stop_games ?? 0;
+  $("rtFocus").value = (RT.session && RT.session.focus) || "";
+  $("rtToday").innerHTML = t
+    ? `<h2>Day ${t.day} of 30 <span class="note">· Week ${t.week}: ${esc(t.week_name)}</span></h2>
+       <p><b>${esc(t.focus)}</b></p><p>${esc(t.action)}</p><p class="note">${esc(t.base)}</p>
+       <p>Session focus: <b>${esc(RT.focus || "")}</b></p>
+       <label class="checks"><input type="checkbox" id="rtDone" ${t.done ? "checked" : ""}> Done today</label>
+       ${st.rank || st.goal ? `<p class="note">${esc(st.rank)} → ${esc(st.goal)}${st.main_agent ? " · " + esc(st.main_agent) : ""}</p>` : ""}`
+    : `<h2>Not started</h2><p>Set a start date (or click Start today) to begin the 30 days.</p>`;
+  if ($("rtDone")) $("rtDone").onchange = async () => { await api("/api/routine/day", { day: t.day, done: $("rtDone").checked }); loadRoutine(); };
+  const s = RT.session || {};
+  const games = (s.games || []).map((g) => `${esc(g.time)} ${esc(g.result || "?")} ${esc(g.mode || "")} ${esc(g.agent || "")} ${esc(g.map || "")}`).join("<br>");
+  const notes = (s.journal || []).map((j) => `<li>${esc(j.time)} (${esc(j.kind)}): ${esc(j.text)}</li>`).join("");
+  $("rtSession").innerHTML = `<p class="note">Today: ${(s.games || []).length} games${s.warmup ? " · warm-up done" : " · no warm-up yet"}</p>`
+    + (games ? `<p>${games}</p>` : "") + (notes ? `<ul>${notes}</ul>` : "");
+  const maps = RT.maps || [];
+  $("rtMaps").innerHTML = maps.length
+    ? `<table><thead><tr><th>Map</th><th>Played</th><th>Won</th><th>Lost</th><th>Win rate</th></tr></thead><tbody>${maps.map((m) => `<tr><td>${esc(m.map)}</td><td>${m.played}</td><td>${m.won}</td><td>${m.lost}</td><td>${m.rate}%</td></tr>`).join("")}</tbody></table>`
+    : '<p class="note">No matches with a map name yet.</p>';
+  const sg = RT.strafe || {};
+  $("rtStrafe").innerHTML = (sg.last || []).length
+    ? `<p>Best score: <b>${sg.best}</b></p><table><thead><tr><th>Date</th><th>Score</th><th>Clean 2SS</th><th>Best streak</th><th>Sprays</th></tr></thead><tbody>${sg.last.map((g) => `<tr><td>${esc(g.date)}</td><td>${g.score}</td><td>${g.twoss} of ${g.bursts}</td><td>${g.best_streak}</td><td>${g.sprays}</td></tr>`).join("")}</tbody></table>`
+    : '<p class="note">No games yet.</p>';
+  const due = RT.checkin_due, auto = RT.checkin_auto || {};
+  const done = Object.entries(RT.checkins || {}).map(([w, c]) => `<li>Week ${esc(w)}: next focus <b>${esc(c.next)}</b>${c.repeating ? " · repeating: " + esc(c.repeating) : ""}</li>`).join("");
+  $("rtCheckin").innerHTML = `<h2>Weekly check-in</h2>` + (due
+    ? `<p>Week ${due} is over. The coach filled in the first two answers from your numbers. Change them if you want.</p>
+       <div class="srow"><label>What improved this week?</label><div class="ctl"><input type="text" id="ciImp" value="${esc(auto.improved || "")}"></div></div>
+       <div class="srow"><label>What mistake keeps repeating?</label><div class="ctl"><input type="text" id="ciRep" value="${esc(auto.repeating || "")}"></div></div>
+       <div class="srow"><label>What is the ONE focus for next week?</label><div class="ctl"><input type="text" id="ciNext"></div></div>
+       <div class="srow"><label>Do I need outside feedback?</label><div class="ctl"><input type="text" id="ciFb"></div></div>
+       <button class="btn primary" id="ciSave">Save check-in</button>`
+    : `<p class="note">The next check-in shows at the end of the week.</p>`) + (done ? `<ul>${done}</ul>` : "");
+  if ($("ciSave")) $("ciSave").onclick = async () => {
+    if (await api("/api/routine/checkin", { week: due, improved: $("ciImp").value, repeating: $("ciRep").value, next: $("ciNext").value, feedback: $("ciFb").value })) {
+      if ($("ciNext").value.trim()) await api("/api/routine/focus", { focus: $("ciNext").value.trim() });
+      toast("Check-in saved."); loadRoutine();
+    }
+  };
+  $("rtPlan").innerHTML = `<table><thead><tr><th>Day</th><th>Focus</th><th>Action</th><th>Done</th></tr></thead><tbody>${RT.plan.map((d) => `<tr${t && d.day === t.day ? ' style="background:var(--panel2)"' : ""}><td>${d.day}</td><td>${esc(d.focus || "")}</td><td>${esc(d.action || "")}</td><td>${d.done ? "&#10003;" : ""}</td></tr>`).join("")}</tbody></table>`;
+}
+async function saveRoutine(extra) {
+  const body = Object.assign({ start_date: $("rtStart").value.trim(), rank: $("rtRank").value, goal: $("rtGoal").value,
+    main_agent: $("rtAgent").value, block_games: +$("rtBlock").value, stop_losses_in_row: +$("rtLoss").value, stop_games: +$("rtGames").value }, extra || {});
+  if (await api("/api/routine/settings", body)) { toast("Plan saved."); loadRoutine(); }
+}
+$("rtSave").onclick = () => saveRoutine();
+$("rtToday1").onclick = () => { const d = new Date(); const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; $("rtStart").value = iso; saveRoutine(); };
+$("rtFocusSave").onclick = async () => { if (await api("/api/routine/focus", { focus: $("rtFocus").value })) { toast("Session focus set."); loadRoutine(); } };
+$("rtNoteSave").onclick = async () => { const r = await api("/api/routine/journal", { text: $("rtNote").value }); if (r) { $("rtNote").value = ""; toast(`Saved as a "${r.kind}" note.`); loadRoutine(); } };
 
 // ---------- coach start / stop ----------
 function fillQuickPers(s) {

@@ -400,6 +400,72 @@ class PanelServer(EditorServer):
                  "kind": _report_kind(os.path.join(folder, n))} for n in names[:100]]
 
     # ---------- routes ----------
+    # ---------- the 30-day routine ----------
+
+    def _routine(self):
+        from .routine import Routine
+
+        return Routine(os.path.join(self.root, "reports", "routine.json"))
+
+    def routine_info(self):
+        from . import history
+        from .strafe_game import load_results
+
+        r = self._routine()
+        info = r.snapshot()
+        reports = os.path.join(self.root, "reports")
+        entries = history.load(os.path.join(reports, "history.jsonl"))
+        info["maps"] = history.map_rates(entries)
+        info["maps_ranked"] = history.map_rates(entries, "ranked")
+        games = load_results(os.path.join(reports, "strafe_games.jsonl"))
+        info["strafe"] = {"best": max((g["score"] for g in games), default=None), "last": games[-5:][::-1]}
+        week = info.get("checkin_due")
+        if week:
+            a, b = r.week_dates(week)
+            improved, repeating = history.week_review(entries, a, b)
+            info["checkin_auto"] = {"week": week, "improved": improved or "", "repeating": repeating or ""}
+        return info
+
+    def routine_post(self, what, body):
+        from datetime import date
+
+        r = self._routine()
+        if what == "settings":
+            start = str(body.get("start_date") or "").strip() or None
+            if start:
+                try:
+                    date.fromisoformat(start)
+                except ValueError:
+                    return 400, {"error": "The start date must look like 2026-12-05."}
+            r.data["start_date"] = start
+            for key in ("rank", "goal", "main_agent"):
+                r.data[key] = str(body.get(key) or "").strip()[:40]
+            for key in ("block_games", "stop_losses_in_row", "stop_games"):
+                try:
+                    r.data[key] = max(0, min(20, int(body.get(key) or 0)))
+                except (TypeError, ValueError):
+                    return 400, {"error": f"{key} must be a whole number."}
+        elif what == "focus":
+            r.set_focus(str(body.get("focus") or "").strip())
+            return 200, {"ok": True}
+        elif what == "journal":
+            text = str(body.get("text") or "").strip()
+            if not text:
+                return 400, {"error": "Write a note first."}
+            return 200, {"ok": True, "kind": r.add_journal(text, body.get("kind") or None)}
+        elif what == "day":
+            day = int(body.get("day") or 0)
+            done = set(r.data["done_days"])
+            (done.add if body.get("done") else done.discard)(day)
+            r.data["done_days"] = sorted(d for d in done if 1 <= d <= 30)
+        elif what == "checkin":
+            r.save_checkin(int(body.get("week") or 0), body)
+            return 200, {"ok": True}
+        else:
+            return 404, {"error": "Unknown routine action."}
+        r.save()
+        return 200, {"ok": True}
+
     def extra_get(self, h, path):
         if path == "/api/status":
             return h._send(200, self.status())
@@ -425,6 +491,8 @@ class PanelServer(EditorServer):
             except OSError:
                 cfg = {}
             return h._send(200, command_groups(cfg))
+        if path == "/api/routine":
+            return h._send(200, self.routine_info())
         if path == "/api/history":
             from . import history
 
@@ -512,6 +580,8 @@ class PanelServer(EditorServer):
                     self.set_value(["ai", "use_for"], valid)   # GLM keeps your spoken choices for the other AIs.
                 self.set_value(["ai", "post_match_analysis"], "review" in body["use_for"])
             return h._send(200, {"ok": True})
+        if path.startswith("/api/routine/"):
+            return h._send(*self.routine_post(path.rsplit("/", 1)[-1], body))
         if path == "/api/season":
             from . import history
 

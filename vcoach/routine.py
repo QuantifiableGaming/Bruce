@@ -1,0 +1,279 @@
+"""The 30-day routine: your plan, your session focus, your journal and your stop rule.
+
+Based on Slayerkey's SkyHigh Routine (the "30-Day Valorant Rank-Up Routine"). The plan is in
+routine_plan.yaml. Your own data is in reports/routine.json: the Control Panel's Routine page
+and the coach both read and write it.
+
+A session is one calendar day. The coach keeps for each session:
+- the focus (from "Friday, my focus is ..." or the Routine page; else the plan's focus for the day)
+- the journal ("Friday, I feel ...": before your first game it is the "before" note, after it the "after" note)
+- the games (result, mode, agent, map), for the reset after a block and the stop rule
+- whether you played a Deathmatch warm-up
+"""
+import json
+import os
+from datetime import date, datetime
+
+import yaml
+
+PATH = os.path.join("reports", "routine.json")
+PLAN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "routine_plan.yaml")
+DAYS = 30
+KEEP_SESSIONS = 90
+
+DEFAULTS = {
+    "start_date": None,          # "2026-12-05". None: the plan is not started.
+    "rank": "",
+    "goal": "",
+    "main_agent": "",
+    "block_games": 3,            # After this many games in a session, the coach asks the reset questions.
+    "stop_losses_in_row": 2,     # Stop rule: this many losses in a row. 0: off.
+    "stop_games": 0,             # Stop rule: this many games in a session. 0: off.
+    "done_days": [],
+    "sessions": [],
+    "checkins": {},              # week number (as text) -> {"improved", "repeating", "next", "feedback"}
+}
+QUEUE_MODES = ("competitive", "premier", "unrated", "swiftplay")   # Games that count for the block and the stop rule.
+
+
+def load_plan(path=PLAN_PATH):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = yaml.safe_load(fh) or {}
+    except (OSError, ValueError) as exc:
+        print(f"[routine] Could not read the plan {path}: {exc}")
+        data = {}
+    days = {int(k): v or {} for k, v in (data.get("days") or {}).items()}
+    weeks = {int(k): v or {} for k, v in (data.get("weeks") or {}).items()}
+    return {"days": days, "weeks": weeks}
+
+
+def week_of(day):
+    return min(5, (day - 1) // 7 + 1) if day else None
+
+
+class Routine:
+    def __init__(self, path=PATH, plan=None, today=None):
+        self.path = path
+        self.plan = plan or load_plan()
+        self._today = today            # A fixed date for tests.
+        self.data = self.load()
+
+    # --- file ---
+    def load(self):
+        data = dict(DEFAULTS)
+        data["done_days"], data["sessions"], data["checkins"] = [], [], {}
+        try:
+            with open(self.path, encoding="utf-8") as fh:
+                data.update(json.load(fh) or {})
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError) as exc:
+            print(f"[routine] Could not read {self.path}: {exc}")
+        return data
+
+    def save(self):
+        """Read the file again and merge, because the Control Panel can change it while the coach runs."""
+        os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+        self.data["sessions"] = self.data["sessions"][-KEEP_SESSIONS:]
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(self.data, fh, indent=1)
+        os.replace(tmp, self.path)
+
+    def reload_settings(self):
+        """Take the settings from the file (the Routine page may have changed them). Keep the sessions."""
+        fresh = self.load()
+        for key in ("start_date", "rank", "goal", "main_agent", "block_games", "stop_losses_in_row", "stop_games",
+                    "done_days", "checkins"):
+            self.data[key] = fresh.get(key, self.data.get(key))
+        # A focus typed on the Routine page while the coach runs.
+        mine, theirs = self.session(create=False), None
+        for s in fresh.get("sessions", []):
+            if s.get("date") == self.today().isoformat():
+                theirs = s
+        if mine is not None and theirs and theirs.get("focus_set_t", 0) > mine.get("focus_set_t", 0):
+            mine["focus"], mine["focus_set_t"] = theirs.get("focus"), theirs.get("focus_set_t")
+
+    # --- the plan ---
+    def today(self):
+        return self._today or date.today()
+
+    def day(self):
+        """The plan day (1 to 30), or None when the plan is not started. After day 30: 30."""
+        start = self.data.get("start_date")
+        if not start:
+            return None
+        try:
+            n = (self.today() - date.fromisoformat(str(start))).days + 1
+        except ValueError:
+            return None
+        return max(1, min(DAYS, n)) if n >= 1 else None
+
+    def day_plan(self, day=None):
+        day = day or self.day()
+        if not day:
+            return None
+        d = self.plan["days"].get(day, {})
+        w = week_of(day)
+        wk = self.plan["weeks"].get(w, {})
+        return {"day": day, "week": w, "week_name": wk.get("name", ""), "base": wk.get("base", ""),
+                "focus": d.get("focus", ""), "action": d.get("action", ""), "done": day in self.data["done_days"]}
+
+    def intro_line(self):
+        """What the coach says at the first start of the day."""
+        p = self.day_plan()
+        if not p:
+            return None
+        text = f"Day {p['day']} of {DAYS}: {p['focus']}. {p['action']}"
+        focus = self.focus()
+        if focus and focus.lower() != p["focus"].lower():
+            text += f" Your session focus: {focus}."
+        return text + " Before you play, how do you feel? Say Friday, I feel, then your answer."
+
+    # --- sessions ---
+    def session(self, create=True):
+        key = self.today().isoformat()
+        for s in self.data["sessions"]:
+            if s.get("date") == key:
+                return s
+        if not create:
+            return None
+        s = {"date": key, "focus": None, "focus_set_t": 0, "journal": [], "games": [], "warmup": False,
+             "said": []}
+        self.data["sessions"].append(s)
+        return s
+
+    def focus(self):
+        """The session focus: the one you set today, else the plan's focus for the day."""
+        s = self.session(create=False)
+        if s and s.get("focus"):
+            return s["focus"]
+        p = self.day_plan()
+        return p["focus"] if p else None
+
+    def set_focus(self, text):
+        s = self.session()
+        s["focus"] = str(text).strip().rstrip(".")[:120]
+        s["focus_set_t"] = datetime.now().timestamp()
+        self.save()
+        return s["focus"]
+
+    def add_journal(self, text, kind=None):
+        """Add a journal note. kind: "before", "after" or "reset". None: before the first game, else after."""
+        s = self.session()
+        games = len(self.queue_games(s))
+        kind = kind or ("before" if games == 0 else "after")
+        s["journal"].append({"time": datetime.now().strftime("%H:%M"), "kind": kind, "games": games,
+                             "text": str(text).strip()[:400]})
+        self.save()
+        return kind
+
+    def once(self, key):
+        """True the first time today for this key (for lines the coach says once a day)."""
+        s = self.session()
+        if key in s["said"]:
+            return False
+        s["said"].append(key)
+        self.save()
+        return True
+
+    @staticmethod
+    def queue_games(s):
+        return [g for g in s.get("games", []) if (g.get("mode") or "competitive") in QUEUE_MODES]
+
+    def mark_warmup(self):
+        s = self.session()
+        if not s.get("warmup"):
+            s["warmup"] = True
+            self.save()
+
+    def warmup_missing(self, mode):
+        """True when you queue a ranked game today with no Deathmatch or Range warm-up first."""
+        s = self.session()
+        return (mode or "").lower() in ("competitive", "premier") and not s.get("warmup") \
+            and not self.queue_games(s)
+
+    def add_game(self, result, mode=None, agent=None, map_name=None):
+        """Record a finished game. Returns the lines for the coach: the reset after a block and the stop rule."""
+        s = self.session()
+        s["games"].append({"time": datetime.now().strftime("%H:%M"), "result": result or "",
+                           "mode": (mode or "").lower(), "agent": agent or "", "map": map_name or ""})
+        self.save()
+        if (mode or "").lower() == "deathmatch":
+            self.mark_warmup()
+            return []
+        out = []
+        games = self.queue_games(s)
+        n = len(games)
+        block = int(self.data.get("block_games") or 0)
+        if block and n and n % block == 0:
+            focus = self.focus()
+            q = f"How are you doing on {focus}?" if focus else "How are you doing on what you said you would work on?"
+            out.append(("reset", f"That is {n} games. Take a short break. {q} What could you do differently? "
+                                 "Say Friday, journal, then your answer."))
+        losses = 0
+        for g in reversed(games):
+            if g["result"] != "DEFEAT":
+                break
+            losses += 1
+        rule_l, rule_g = int(self.data.get("stop_losses_in_row") or 0), int(self.data.get("stop_games") or 0)
+        if rule_l and losses >= rule_l:
+            out.append(("stop", f"Stop rule: {losses} losses in a row. You set this rule before you queued. "
+                                "Take a real break, or stop for today."))
+        elif rule_g and n >= rule_g:
+            out.append(("stop", f"Stop rule: that is {n} games today, your limit. Stop for today."))
+        return out
+
+    def agent_note(self, agent):
+        """A line when you are not on your main agent, or changed agent after a loss. None when all is fine."""
+        main = (self.data.get("main_agent") or "").strip()
+        if not agent:
+            return None
+        norm = lambda a: str(a).lower().replace("/", "").strip()
+        if main and norm(agent) != norm(main):
+            last = None
+            for s in reversed(self.data["sessions"]):
+                games = [g for g in self.queue_games(s) if g.get("agent")]
+                if games:
+                    last = games[-1]
+                    break
+            if last and last["result"] == "DEFEAT" and norm(last["agent"]) == norm(main):
+                return (f"You changed from {main} after a loss. The plan says to stay on your main agent, "
+                        "even after a bad game.")
+            return f"Your main agent is {main}. The plan says to stay on one agent."
+        return None
+
+    # --- the weekly check-in ---
+    def checkin_due(self):
+        """The week number whose check-in is not done yet, or None."""
+        day = self.day()
+        if not day or day < 8:
+            return None
+        for w in range(1, min(4, (day - 1) // 7) + 1):
+            if str(w) not in self.data["checkins"]:
+                return w
+        return None
+
+    def save_checkin(self, week, answers):
+        self.data["checkins"][str(week)] = {k: str(answers.get(k, "") or "")[:400]
+                                            for k in ("improved", "repeating", "next", "feedback")}
+        self.save()
+
+    def week_dates(self, week):
+        start = date.fromisoformat(str(self.data["start_date"]))
+        from datetime import timedelta
+        a = start + timedelta(days=7 * (week - 1))
+        return a, a + timedelta(days=6)
+
+    def snapshot(self):
+        """Everything the Routine page shows."""
+        p = self.day_plan()
+        s = self.session(create=False) or {}
+        settings = {k: self.data.get(k) for k in ("start_date", "rank", "goal", "main_agent", "block_games",
+                                                    "stop_losses_in_row", "stop_games")}
+        plan = [self.day_plan(d) for d in range(1, DAYS + 1)] if self.data.get("start_date") else \
+            [dict(self.plan["days"].get(d, {}), day=d, week=week_of(d), done=False) for d in range(1, DAYS + 1)]
+        return {"settings": settings, "today": p, "focus": self.focus(), "session": s, "plan": plan,
+                "weeks": {str(k): v for k, v in self.plan["weeks"].items()}, "checkins": self.data["checkins"],
+                "checkin_due": self.checkin_due(), "sessions": self.data["sessions"][-14:][::-1]}

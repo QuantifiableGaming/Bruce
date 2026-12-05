@@ -3,7 +3,7 @@ import re
 
 # Commands that never give performance guidance. They run at once, even mid-round.
 INSTANT = {"mute", "unmute", "personality", "help", "repeat", "wake", "mark", "intro", "outro", "replay", "slowmo",
-           "challenge"}
+           "challenge", "strafe_game", "set_focus", "plan", "journal", "warmup", "checkin"}
 # Commands for content creators. mark, intro and outro run at once. roast, hype, rate and recap
 # talk about your play, so they wait for the end of the round like the coaching answers.
 CREATOR = {"mark", "replay", "slowmo", "intro", "outro", "roast", "hype_me", "rate", "recap"}
@@ -56,7 +56,9 @@ HELP_PHRASES = ["help", "what can you do", "what can i say", "what can i ask", "
 HELP_TEXT = ("Say Hey {coach} to chat about anything. "
              "Say {coach}, then: how am I doing, what should I work on, what's the score, say that again, "
              "mute, unmute, or switch to a personality. To keep a fact about you: remember that, then the fact. "
-             "Also: what do you know about me, and forget that. In the Range: start the challenge. For videos: mark that, replay that, slow mo, rate that round, roast me, "
+             "Also: what do you know about me, and forget that. For your routine: my focus is, then the focus, "
+             "what's my focus, I feel, then how you feel, journal, then a note, and check in. "
+             "In the Range: start the challenge, and start the strafe game. For videos: mark that, replay that, slow mo, rate that round, roast me, "
              "hype me up, recap, say hi, and sign off.")
 
 # Words the speech recognizer often hears instead of the real word.
@@ -105,6 +107,26 @@ def parse(text, personalities):
         # 19 Nov: "remember the have friday remember my favorite food..." (the wake word heard twice).
         fact = re.split(r"\b(?:remember|don't forget)\b(?: that)?", m.group(1))[-1].strip()
         return ("remember", fact or m.group(1))
+    # The 30-day routine (Slayerkey's SkyHigh Routine): the session focus and the journal.
+    m = re.match(r"^(?:set )?(?:my |the )?(?:session |today's )?focus (?:is |to |for today is |today is |for this session is )(.+)$", raw) \
+        or re.match(r"^(?:today )?i(?:'m| am) focusing on (.+)$", raw) \
+        or re.match(r"^(?:i want to |i'll |i will |let's |today )?focus on (.+)$", raw)
+    if m:
+        return ("set_focus", m.group(1).strip())
+    m = re.match(r"^(?:journal|diary|journal entry|add to my journal)[ ,:]+(.+)$", raw)
+    if m:
+        return ("journal", m.group(1).strip())
+    if re.match(r"^(?:i feel|i'm feeling|i am feeling|i felt|feeling) .+$", raw):
+        return ("journal", raw)
+    if _has(t, ["what's my focus", "what is my focus", "what's the focus", "what is the focus", "what's the plan",
+                "what is the plan", "today's plan", "what day is it", "what's today", "what day am i on",
+                "what's my plan", "what is my plan"]):
+        return ("plan", None)
+    if _has(t, ["weekly check in", "week check in", "check in", "checkin", "weekly review"]):
+        return ("checkin", None)
+    if _has(t, ["warm up done", "warmup done", "i did my warm up", "i warmed up", "i played deathmatch",
+                "i did deathmatch", "warm up is done"]):
+        return ("warmup", None)
     if _has(t, ["forget that", "forget it", "forget the last thing", "forget what i said", "delete that fact"]):
         return ("forget", None)
     if _has(t, ["what do you know about me", "what do you remember", "what have you remembered",
@@ -114,6 +136,13 @@ def parse(text, personalities):
         return ("unmute", None)
     if _has(t, ["mute", "quiet", "shut up", "stop talking", "be quiet", "silence", "pipe down"]):
         return ("mute", None)
+    # The 2SS game. The speech text has no digits: "2SS" is heard as "two s s".
+    game = ["strafe game", "two s s", "two ss", "too s s", "to s s", "two s's", "two esses", "burst game",
+            "two shot strafe", "two shot game"]
+    if _has(t, game) and _has(t, ["stop", "cancel", "end", "quit"]):
+        return ("strafe_game", "stop")
+    if _has(t, game):
+        return ("strafe_game", "start")
     if _has(t, ["stop the challenge", "cancel the challenge", "end the challenge", "stop challenge", "cancel challenge"]):
         return ("challenge", "stop")
     if _has(t, ["challenge", "start the challenge", "range challenge", "test my stops"]):

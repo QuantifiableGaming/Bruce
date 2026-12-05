@@ -28,6 +28,10 @@ class Report:
         self.creator_name = ""
         self.rows = []
         self.started = datetime.now()
+        self.map_name = None
+        self.agent = None
+        self.focus = None             # The session focus of the 30-day routine.
+        self.journal = []             # (clock, kind, text): journal notes said during this match.
 
     def add(self, n, won, credit, stats, message):
         self.rows.append([n, won, credit, stats.summary(), message])
@@ -50,6 +54,11 @@ class Report:
             lines += [f"Result: {result or 'unknown'}" + (f" {score}" if score else "") + sur, ""]
         if getattr(self, "mode", None):
             lines += [f"Mode: {self.mode}", ""]
+        if self.map_name or self.agent:
+            lines += [" ".join(x for x in (f"Map: {self.map_name}." if self.map_name else "",
+                                           f"Agent: {self.agent}." if self.agent else "") if x), ""]
+        if self.focus:
+            lines += [f"Session focus: {self.focus}", ""]
         if personality:
             lines += [f"Coach personality: {personality}", ""]
         if closing:
@@ -57,7 +66,7 @@ class Report:
         heads = ["Round", "Result", "Deaths"]
         if self.show_crosshair:
             heads += ["Fights", "Crosshair median (px, + = low)"]
-        heads += ["Bursts", "Moving", "Counter-strafes", "Long sprays", "Bad reloads", "Before you died", "Coach said"]
+        heads += ["Bursts", "Moving", "Counter-strafes", "2SS", "Long sprays", "Bad reloads", "Before you died", "Coach said"]
         lines += ["| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)]
         for n, won, credit, s, msg in self.rows:
             res = ("Won" if won else "Lost") + (f" ({credit})" if credit else "")
@@ -65,11 +74,15 @@ class Report:
             if self.show_crosshair:
                 cells += [s["fights"], "" if s["crosshair_median"] is None else s["crosshair_median"]]
             stops = f'{s.get("counter_stops", 0)} of {s["stops"]}' if s.get("stops") else ""
-            cells += [s["bursts"], s["moving_bursts"], stops, s["long_sprays"], s["bad_reloads"], s.get("advantage", ""), msg or ""]
+            twoss = f'{s.get("twoss", 0)} of {s["twoss_judged"]}' if s.get("twoss_judged") else ""
+            cells += [s["bursts"], s["moving_bursts"], stops, twoss, s["long_sprays"], s["bad_reloads"],
+                      s.get("advantage", ""), msg or ""]
             lines.append("| " + " | ".join(str(c) for c in cells) + " |")
         if not self.show_crosshair:
             lines += ["", "The crosshair check is off, so the report has no crosshair columns. "
                           "To try it, set checks.crosshair.enabled to true in config.yaml."]
+        if self.journal:
+            lines += ["", JOURNAL_HEADING, ""] + [f"- {c} ({k}): {t}" for c, k, t in self.journal]
         if self.marks:
             lines += ["", CLIPS_HEADING, "",
                       "The clock time helps you find each moment in your recording. Each line has a starter caption and hashtags.", "",
@@ -85,6 +98,7 @@ class Report:
 
 
 CLIPS_HEADING = "## Clips to post"
+JOURNAL_HEADING = "## Journal"
 NO_ENEMY = {"visible": False, "head_offset": None, "pixels": 0}
 
 # Starter captions for the Shorts pack. The AI review writes better ones when an AI is on.
@@ -244,7 +258,19 @@ class Session:
         self.analyzer = Analyzer(cfg, inputs=inputs)
         self.analyzer.round_no = 1
         self.analyzer.on_shot = self._challenge_shot
+        self.analyzer.on_burst = self._on_burst
         self.challenge = None          # challenge.Challenge while a Range challenge runs
+        self.strafe_game = None        # strafe_game.StrafeGame while the 2SS game runs
+        # The 30-day routine (reports/routine.json). Only in the live coach: replays must not change it.
+        self.routine = None
+        self.routine_check_t = -1e9
+        if inputs is not None:
+            from .routine import Routine
+
+            try:
+                self.routine = Routine(os.path.join(cfg.get("reports_dir", "reports"), "routine.json"))
+            except Exception as exc:
+                print(f"[routine] The routine is off: {exc}")
         self.clock_phase = None
         self.last_auto_clip = None
         self.speech_cut = False
@@ -308,6 +334,7 @@ class Session:
         enemy = self.detector.detect(frame) if self.crosshair_on else NO_ENEMY
         self.analyzer.on_frame(t, motion, enemy)
         self.analyzer.on_image(t, frame)
+        self._tick_extras(t)
         if self.log:
             ho = "" if enemy["head_offset"] is None else round(enemy["head_offset"], 1)
             self.log.writerow([round(t, 3), "frame", "" if motion is None else round(motion, 3), enemy["pixels"], ho, "", "", ""])
@@ -455,6 +482,11 @@ class Session:
                     review = ai_note(stats.death_reviews)
                     if review:
                         extra = f"{extra} {review}" if extra else review
+                    focus = self.routine.focus() if self.routine else None
+                    if focus and n % 3 == 0:
+                        note = (f"The player's session focus is: {focus}. Remind them of it in a few words, "
+                                "as a habit for the next round, not as a tactic.")
+                        extra = f"{extra} {note}" if extra else note
                     report = self.report
                     self._speak(kind, msg[1], stats=stats, issue=self.coach.last_issue, extra=extra,
                                 after=lambda text, r=row, rep=report: rep.set_message(r, text))
@@ -486,6 +518,7 @@ class Session:
                 print(f"[match] Agent: {data['agent']} ({data['role']}).")
                 self._speak("agent", self.coach.agent_line(data["agent"], data["role"]),
                             extra=f"Agent: {data['agent']}. Role: {data['role']}.")
+                self._routine_agent(data["agent"])
             elif kind == "match_start":
                 if self.analyzer.rounds and sum(data["score"]) == 0:
                     self.end_match(speak=False)
@@ -590,7 +623,17 @@ class Session:
             print(f"[match] Match over: {result or 'result unknown'} {final}.")
             name = "Mix" if self.picker.is_mix else self.coach.lines.get("name")
             mode = getattr(self.analyzer.match, "mode", None)
-            entry = history.summarize(self.analyzer.rounds, result, self.coach.won, self.coach.lost, name, mode=mode)
+            agent = self.analyzer.match.agent[0] if getattr(self.analyzer.match, "agent", None) else None
+            map_name = getattr(self.analyzer.match, "map", None)
+            entry = history.summarize(self.analyzer.rounds, result, self.coach.won, self.coach.lost, name, mode=mode,
+                                      agent=agent, map_name=map_name)
+            self.report.map_name, self.report.agent = map_name, agent
+            routine_lines = []
+            if self.routine and not stopped:
+                try:
+                    routine_lines = self.routine.add_game(result, mode, agent, map_name)
+                except OSError as exc:
+                    print(f"[routine] Could not save the game: {exc}")
             self.report.mode = history.mode_name(mode) if mode else None
             hist_path = os.path.join(self.report.out_dir, "history.jsonl")
             try:
@@ -606,16 +649,21 @@ class Session:
             remind = (not stopped) and self._summary_reminder_on()
             if speak and next_match:
                 deaths = sum(r.deaths for r in self.analyzer.rounds)
+                more = self._debrief_routine_note()
+                follow = [text for _, text in routine_lines] + ([SUMMARY_REMINDER] if remind else [])
+                for kind_, text in routine_lines:
+                    print(f"[routine] {text}")
                 # 21 Nov: the AI read "Watch this: Deaths per round, 0.8" as "zero deaths, damn good".
                 self._speak("debrief", closing, max_words=70,
                             extra=f"Result: {result or 'unknown'}. Final score {final}. "
                                   f"Deaths this match: {deaths} in {len(self.analyzer.rounds)} rounds. "
                                   "A sentence that starts with \"Watch this\" is a number that got worse. "
                                   "\"Progress\" is a number that got better. Copy its numbers. "
-                                  f"Scripted debrief: {closing}",
-                            after=(lambda _text: self._say(SUMMARY_REMINDER)) if remind else None)
+                                  f"{more}Scripted debrief: {closing}",
+                            after=(lambda _text, f=follow: [self._say(x) for x in f]) if follow else None)
             else:
                 print(f"[coach] (not spoken) {closing}")
+            self.report.focus = self.routine.focus() if self.routine else None
             path = self.report.write(result, closing, "Mix" if self.picker.is_mix else self.coach.lines.get("name"), final)
             if path:
                 print(f"Report saved: {path}")
@@ -915,6 +963,177 @@ class Session:
             print(f"[challenge] Could not save the result: {exc}")
         self._say(text)
 
+    # ---------- the 2SS game and the routine ----------
+
+    def _on_burst(self, kind, shots):
+        """Each judged burst (2SS check). The 2SS game scores it."""
+        print(f"[2ss] {shots} shot{'s' if shots != 1 else ''}: "
+              + {"2ss": "2SS (burst, then a strafe)", "still": "no strafe after the burst",
+                 "spray": "a spray (4 shots or more)"}[kind])
+        g = self.strafe_game
+        if g is None:
+            return
+        line = g.add(kind, self.now)
+        if line:
+            self._say(line)
+
+    def _strafe_command(self, arg):
+        from .strafe_game import StrafeGame
+
+        if arg == "stop":
+            self._say("Strafe game stopped." if self.strafe_game else "No strafe game is running.")
+            self.strafe_game = None
+            return
+        if self.analyzer.match.in_match:
+            self._say("The strafe game is for the Range. Start it there.")
+            return
+        if not self.analyzer._keys_on():
+            self._say("The strafe game needs the key reader. Press a key or click once, then start it again.")
+            return
+        secs = int((self.cfg.get("strafe_game") or {}).get("seconds", 60))
+        self.strafe_game = StrafeGame(self.now, secs)
+        print(f"[2ss] Strafe game started: {secs} seconds.")
+        self._say(f"Strafe game. {secs} seconds. Two shots, strafe, two shots, strafe. Go.")
+
+    def _finish_strafe_game(self):
+        from .strafe_game import load_results, make_card, save_result, summary_line
+
+        res = self.strafe_game.result()
+        self.strafe_game = None
+        folder = self.report.out_dir
+        earlier = load_results(os.path.join(folder, "strafe_games.jsonl"))
+        text = summary_line(res, earlier)
+        if res["bursts"]:
+            try:
+                save_result(res, folder)
+                name = str((self.cfg.get("creator") or {}).get("name") or "")
+                card = os.path.join(folder, "challenges", f"strafe_{datetime.now():%Y%m%d_%H%M%S}.png")
+                make_card(res, card, name, earlier)
+                print(f"[2ss] {text} Card saved: {card}")
+            except OSError as exc:
+                print(f"[2ss] Could not save the result: {exc}")
+            if self.routine:
+                self.routine.mark_warmup()
+        self._say(text)
+
+    def _tick_extras(self, t):
+        """Once a frame: the strafe game clock, and the routine (start of day, Deathmatch warm-up)."""
+        g = self.strafe_game
+        if g is not None:
+            if self.analyzer.match.in_match:
+                self.strafe_game = None
+            elif g.done(t):
+                self._finish_strafe_game()
+            else:
+                line = g.tick(t)
+                if line:
+                    self._say(line)
+        if self.routine is None or t - self.routine_check_t < 5.0:
+            return
+        self.routine_check_t = t
+        try:
+            if str(getattr(self.analyzer.match, "mode", "") or "").upper() == "DEATHMATCH":
+                self.routine.mark_warmup()
+            if self.routine.day() and self.routine.once("intro"):
+                line = self.routine.intro_line()
+                print(f"[routine] {line}")
+                self._say(line)
+            week = self.routine.checkin_due()
+            if week and self.routine.once(f"checkin{week}"):
+                self._say(self._checkin_line(week))
+        except OSError as exc:
+            print(f"[routine] Could not save the routine: {exc}")
+
+    def _checkin_line(self, week):
+        from . import history
+
+        a, b = self.routine.week_dates(week)
+        entries = history.load(os.path.join(self.report.out_dir, "history.jsonl"))
+        improved, repeating = history.week_review(entries, a, b)
+        text = f"Week {week} check-in. "
+        text += f"What improved: {improved} " if improved else "I have too few matches to say what improved. "
+        text += f"What keeps repeating: {repeating} " if repeating else ""
+        text += "Write your answers for next week's focus on the Routine page."
+        print(f"[routine] {text}")
+        return text
+
+    def _routine_agent(self, agent):
+        if not self.routine:
+            return
+        note = self.routine.agent_note(agent)
+        if note:
+            print(f"[routine] {note}")
+            self._say(note)
+        mode = getattr(self.analyzer.match, "mode", None)
+        if self.routine.warmup_missing(mode) and self.routine.once("warmup_reminder"):
+            text = ("No warm-up yet today. The plan says to play a Deathmatch before ranked. "
+                    "If you warmed up another way, say Friday, warm up done.")
+            print(f"[routine] {text}")
+            self._say(text)
+
+    def _debrief_routine_note(self):
+        """Extra facts for the AI debrief: the 2SS numbers and the session focus."""
+        rounds = self.analyzer.rounds
+        judged = sum(r.twoss_judged for r in rounds)
+        out = ""
+        if judged >= 5:
+            out += (f"2SS (two-shot strafe): {sum(r.twoss for r in rounds)} of {judged} bursts were a short burst "
+                    f"then a strafe, and {sum(r.twoss_sprays for r in rounds)} were sprays of 4 shots or more. ")
+        focus = self.routine.focus() if self.routine else None
+        if focus:
+            out += f"The player's session focus was: {focus}. Ask them to rate it from 1 to 10. "
+        return out
+
+    def _routine_command(self, intent, arg):
+        r = self.routine
+        if r is None:
+            self._say("The routine works only in the live coach.")
+            return
+        try:
+            r.reload_settings()
+            if intent == "set_focus":
+                focus = r.set_focus(arg)
+                print(f"[routine] Session focus: {focus}")
+                self._say(f"Session focus: {focus}. I will remind you between rounds.")
+            elif intent == "plan":
+                p = r.day_plan()
+                focus = r.focus()
+                if p:
+                    text = f"Day {p['day']} of 30: {p['focus']}. {p['action']}"
+                    if focus and focus.lower() != p["focus"].lower():
+                        text += f" Your session focus: {focus}."
+                elif focus:
+                    text = f"Your session focus: {focus}."
+                else:
+                    text = "You have no plan yet. Set your start date on the Routine page in the Control Panel."
+                self._say(text)
+            elif intent == "journal":
+                kind = r.add_journal(arg)
+                print(f"[routine] Journal ({kind}): {arg}")
+                clock = datetime.now().strftime("%H:%M")
+                last = self.last_match or {}
+                if not self.report.rows and last.get("report") and self.now - last.get("t", -1e9) < 900:
+                    # After a match: the note belongs to the report that was just saved.
+                    try:
+                        with open(last["report"], encoding="utf-8") as fh:
+                            has = JOURNAL_HEADING in fh.read()
+                        with open(last["report"], "a", encoding="utf-8") as fh:
+                            fh.write(("" if has else f"\n{JOURNAL_HEADING}\n\n") + f"- {clock} ({kind}): {arg}\n")
+                    except OSError as exc:
+                        print(f"[routine] Could not add the note to the report: {exc}")
+                else:
+                    self.report.journal.append((clock, kind, arg))
+                self._say("Saved in your journal.")
+            elif intent == "warmup":
+                r.mark_warmup()
+                self._say("Warm-up done. Good.")
+            elif intent == "checkin":
+                week = r.checkin_due() or ((r.day() - 1) // 7 if r.day() and r.day() > 7 else None)
+                self._say(self._checkin_line(week) if week else "The first check-in is after week 1.")
+        except OSError as exc:
+            print(f"[routine] Could not save the routine: {exc}")
+            self._say("I could not save that.")
+
     def _auto_clip(self, t, word, stats):
         """A won round with a highlight banner (ACE, CLUTCH...): clip it without a voice command.
 
@@ -956,6 +1175,7 @@ class Session:
     CHAT = "\x00chat:"                   # ... and "Hey Bruce" (chat mode) with this.
     # In chat mode these still work as commands. Anything else is chat.
     CHAT_COMMANDS = {"wake", "mute", "unmute", "help", "repeat", "replay", "slowmo", "challenge", "mark", "personality",
+                     "strafe_game", "set_focus", "plan", "journal", "warmup", "checkin",
                      "remember", "forget", "profile", "roast", "hype_me", "rate", "recap", "intro", "outro"}
     IGNORE_FOLLOW_UPS = {"ok", "okay", "yeah", "yes", "no", "thanks", "thank you", "cheers", "cool", "nice", "huh",
                          "right", "alright", "sure", "mm", "the", "a"}
@@ -994,6 +1214,10 @@ class Session:
             self._replay(t, slow=intent == "slowmo")
         elif intent == "challenge":
             self._challenge_command(arg)
+        elif intent == "strafe_game":
+            self._strafe_command(arg)
+        elif intent in ("set_focus", "plan", "journal", "warmup", "checkin"):
+            self._routine_command(intent, arg)
         elif intent in ("remember", "forget", "profile"):
             self._profile_command(intent, arg)
         elif intent == "mark":

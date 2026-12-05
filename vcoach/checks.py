@@ -19,6 +19,9 @@ class RoundStats:
     damage_times: list = field(default_factory=list)
     deaths: int = 0
     death_reviews: list = field(default_factory=list)   # One line for each death: the advantages before it.
+    twoss_judged: int = 0      # Bursts judged for 2SS (needs the key reader).
+    twoss: int = 0             # 2SS: a burst of 1 to 3 shots, then an A or D press (Slayerkey's two-shot strafe).
+    twoss_sprays: int = 0      # Bursts of 4 shots or more: not a 2SS.
 
     def issues(self, c):
         """Return {issue: severity}. A severity of 1.0 or more means the check failed."""
@@ -105,6 +108,8 @@ class Analyzer:
         self.inputs = inputs             # keys.InputLog, or None (replays and tests)
         self.motion_lookup = None        # (start, end) -> motion scores, measured on demand (live coach).
         self.on_shot = None              # Called for each first shot: (keys, stat, keys_on). The Range challenge uses it.
+        self.on_burst = None             # Called for each judged burst: (kind, shots). kind: "2ss", "still", "spray".
+        self.pending_bursts = []         # Bursts that wait for a strafe (2SS).
         self.ammo = AmmoTracker(burst_gap=self.c["long_spray"]["burst_gap_s"])
         if inputs is not None:
             # With the key reader on, an ammo change with no fire click is a weapon change, and a
@@ -205,6 +210,8 @@ class Analyzer:
                 limit = spray_limit(lc, data.get("mag"))
                 if limit is not None and data["shots"] > limit:
                     self.round.long_sprays += 1
+                if self._keys_on() and hasattr(self.inputs, "strafe_pressed"):
+                    self.pending_bursts.append({"end": data["end"], "shots": data["shots"]})
             elif kind == "reload_done":
                 had_ammo = data["before"] >= rc["min_ammo_left_ratio"] * data["after"]
                 in_fight = any(t - rc["window_s"] <= d <= t for d in self.round.damage_times)
@@ -292,8 +299,34 @@ class Analyzer:
             if median(values) > mc["motion_threshold"]:
                 self.round.moving_bursts += 1
 
+    TWOSS_SHOTS = 3                      # 1 to 3 shots: a short burst (the ammo read can merge or split 2 shots).
+    TWOSS_STRAFE_S = 0.6                 # The strafe must start this soon after the last shot.
+
+    def _resolve_bursts(self, t, force=False):
+        """2SS: a short burst, then a strafe (A or D) within 0.6 s of the last shot."""
+        keep = []
+        for b in self.pending_bursts:
+            end = b["end"] + self.TWOSS_STRAFE_S
+            if t < end and not force:
+                keep.append(b)
+                continue
+            if b["shots"] > self.TWOSS_SHOTS:
+                kind = "spray"
+            elif self.inputs.strafe_pressed(b["end"] - 0.1, end):
+                kind = "2ss"
+            else:
+                kind = "still"
+            self.round.twoss_judged += 1
+            self.round.twoss += kind == "2ss"
+            self.round.twoss_sprays += kind == "spray"
+            if self.on_burst:
+                self.on_burst(kind, b["shots"])
+        self.pending_bursts = keep
+
     def _resolve_pending(self, t, force=False):
         """Judge the shots that wait for their stat value."""
+        if self.pending_bursts:
+            self._resolve_bursts(t, force)
         keep = []
         for p in self.pending_shots:
             stat = self._first_shot_error(p["start"], p["shot_t"] + STAT_WAIT_S)
@@ -311,7 +344,7 @@ class Analyzer:
         self.shot_error_seen_t = t
         while self.shot_errors and t - self.shot_errors[0][0] > 4.0:
             self.shot_errors.popleft()
-        if self.pending_shots:
+        if self.pending_shots or self.pending_bursts:
             self._resolve_pending(t)
 
     def _first_shot_error(self, start, now):
@@ -331,7 +364,7 @@ class Analyzer:
         out = []
         if shot_error is not None:
             self.on_shot_error(t, shot_error)
-        if self.pending_shots:
+        if self.pending_shots or self.pending_bursts:
             self._resolve_pending(t)
         if spectating:
             # "SWITCH PLAYER" shows: you are dead, and the HUD shows a teammate's ammo and health.
@@ -482,4 +515,5 @@ class Analyzer:
     def clear_round(self):
         """Drop what was counted before the first round, for example in agent select."""
         self.round = RoundStats()
+        self.pending_bursts = []
         self.ammo.reset()

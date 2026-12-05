@@ -46,6 +46,13 @@ Double-click **Valorant Coach Setup**. The Control Panel opens in your web brows
 
 You can also double-click **Valorant Coach** to start the coach without the panel. To stop it, close its window.
 
+## The 30-day routine (optional)
+
+1. Open the **Routine** page in the Control Panel.
+2. Type your rank, your goal and your main agent. Click **Start today**, then **Save plan**.
+3. Before you play, say "Friday, my focus is ..." and "Friday, I feel ...".
+4. Warm up with a Deathmatch, or say "Friday, start the strafe game" in the Range.
+
 ## Update to a new version
 
 Unzip the new version over the coach folder. Your settings stay: they are in `config.yaml`, and the zip file does not contain that file. The coach adds new settings to it on the next start.

@@ -108,6 +108,14 @@ class InputLog:
         with self.lock:
             return {slot for x, slot in self.abilities if start <= x <= end}
 
+    def strafe_pressed(self, start, end):
+        """True when A or D (left or right) went down in [start, end]: the strafe of a 2SS."""
+        with self.lock:
+            for name in AXES["side"]:
+                if any(start <= a <= end for a, _ in self._key_spans(name, end)):
+                    return True
+        return False
+
     def reload_pressed(self, start, end):
         with self.lock:
             return any(start <= r <= end for r in self.reloads)
