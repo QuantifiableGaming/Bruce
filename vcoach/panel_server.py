@@ -446,6 +446,10 @@ class PanelServer(EditorServer):
             r.data["start_date"] = start
             for key in ("rank", "goal", "main_agent"):
                 r.data[key] = str(body.get(key) or "").strip()[:40]
+            from .routine import DERANK
+
+            pick = str(body.get("derank") or "auto")
+            r.data["derank"] = pick if pick in DERANK or pick in ("auto", "all") else "auto"
             for key in ("block_games", "stop_losses_in_row", "stop_games"):
                 try:
                     r.data[key] = max(0, min(20, int(body.get(key) or 0)))

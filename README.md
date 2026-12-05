@@ -444,6 +444,10 @@ What the coach does with the plan:
 - **Main agent:** when you lock in another agent, the coach reminds you of your main agent. It says so more strongly when you change agent after a loss.
 - **Warm-up:** before your first Competitive or Premier game of the day, the coach checks that you played a Deathmatch or the strafe game. If you warmed up another way, say "Friday, warm up done".
 - **Maps:** the coach reads the map name from the map banner and saves it in the history. The Routine page shows your win rate on each map, worst first.
+- **Derank principles:** from Slayerkey's routine video. The coach works on one each week (week 1, 2, 3), then all three in week 4. You can pick one, or "All three", on the Routine page.
+  - *Absorb the blame:* after a lost round where you died, the coach asks "What could you do differently?" (at most every 2 rounds).
+  - *Have a plan before each round:* every 3 rounds, the coach asks "What is your plan this round?" It never gives the answer.
+  - *Do not beat yourself up:* after 3 lost rounds in a row, the coach reminds you that mistakes are how you improve. A journal note such as "I'm trash" gets a kind reply that asks for one thing you can fix.
 - **Weekly check-in:** at the end of each week, the coach fills in "What improved?" and "What mistake keeps repeating?" from your numbers. You answer the other two questions on the Routine page. Your answer to "What is the ONE focus for next week?" becomes your session focus. Say "Friday, check in" to hear it.
 
 The coach gives no tactics. The plan days for the Rule of 2 and LEAD are your own plan for the day: the coach says them at the start of the day, and the round reminders are only about the habit.

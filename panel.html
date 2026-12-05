@@ -365,6 +365,12 @@
           <div class="srow"><label>Games in a block (then a reset)</label><div class="ctl"><input type="number" id="rtBlock" min="0" max="20"></div></div>
           <div class="srow"><label>Stop rule: losses in a row (0 = off)</label><div class="ctl"><input type="number" id="rtLoss" min="0" max="20"></div></div>
           <div class="srow"><label>Stop rule: games a day (0 = off)</label><div class="ctl"><input type="number" id="rtGames" min="0" max="20"></div></div>
+          <div class="srow"><label>Derank principle</label><div class="ctl"><select id="rtDerank">
+            <option value="auto">One each week (from the plan)</option>
+            <option value="blame">Absorb the blame</option>
+            <option value="plan">Have a plan before each round</option>
+            <option value="kind">Do not beat yourself up</option>
+            <option value="all">All three</option></select></div></div>
           <div style="display:flex; gap:8px"><button class="btn primary" id="rtSave">Save plan</button><button class="btn" id="rtToday1">Start today</button></div>
         </div>
       </div>
@@ -590,11 +596,13 @@ async function loadRoutine() {
   $("rtStart").value = st.start_date || ""; $("rtRank").value = st.rank || ""; $("rtGoal").value = st.goal || "";
   $("rtAgent").value = st.main_agent || ""; $("rtBlock").value = st.block_games ?? 3;
   $("rtLoss").value = st.stop_losses_in_row ?? 2; $("rtGames").value = st.stop_games ?? 0;
+  $("rtDerank").value = st.derank || "auto";
   $("rtFocus").value = (RT.session && RT.session.focus) || "";
   $("rtToday").innerHTML = t
     ? `<h2>Day ${t.day} of 30 <span class="note">· Week ${t.week}: ${esc(t.week_name)}</span></h2>
        <p><b>${esc(t.focus)}</b></p><p>${esc(t.action)}</p><p class="note">${esc(t.base)}</p>
        <p>Session focus: <b>${esc(RT.focus || "")}</b></p>
+       <p class="note">${esc((RT.derank || {}).line || "")}</p>
        <label class="checks"><input type="checkbox" id="rtDone" ${t.done ? "checked" : ""}> Done today</label>
        ${st.rank || st.goal ? `<p class="note">${esc(st.rank)} → ${esc(st.goal)}${st.main_agent ? " · " + esc(st.main_agent) : ""}</p>` : ""}`
     : `<h2>Not started</h2><p>Set a start date (or click Start today) to begin the 30 days.</p>`;
@@ -638,7 +646,7 @@ async function loadRoutine() {
 }
 async function saveRoutine(extra) {
   const body = Object.assign({ start_date: $("rtStart").value.trim(), rank: $("rtRank").value, goal: $("rtGoal").value,
-    main_agent: $("rtAgent").value, block_games: +$("rtBlock").value, stop_losses_in_row: +$("rtLoss").value, stop_games: +$("rtGames").value }, extra || {});
+    main_agent: $("rtAgent").value, block_games: +$("rtBlock").value, stop_losses_in_row: +$("rtLoss").value, stop_games: +$("rtGames").value, derank: $("rtDerank").value }, extra || {});
   if (await api("/api/routine/settings", body)) { toast("Plan saved."); loadRoutine(); }
 }
 $("rtSave").onclick = () => saveRoutine();

@@ -263,6 +263,8 @@ class Session:
         self.strafe_game = None        # strafe_game.StrafeGame while the 2SS game runs
         self.lesson = None             # lesson.Lesson while the 2SS lesson runs
         self.warmup_guide = None       # warmup.Warmup while the guided Range warm-up runs
+        self.loss_run = 0              # Rounds lost in a row (the derank reminder)
+        self.last_blame_round = -9     # The round of the last "what could you do differently?"
         # The 30-day routine (reports/routine.json). Only in the live coach: replays must not change it.
         self.routine = None
         self.routine_check_t = -1e9
@@ -463,6 +465,11 @@ class Session:
                 credit = None if teammate else banner
                 msg = self.coach.round_end(data["won"], credit, stats, data.get("score"))
                 n = self.coach.round_no
+                self.loss_run = 0 if data["won"] else self.loss_run + 1
+                derank = self._derank_question(n, data["won"], stats) if msg else None
+                if derank:
+                    msg = (msg[0], f"{msg[1]} {derank}")
+                    print(f"[routine] Derank question: {derank}")
                 score = f" | score {self.coach.won}-{self.coach.lost}" if data.get("score") else ""
                 label = f"teammate {banner}" if teammate else banner
                 shown = f" ({label})" if label else ""
@@ -484,8 +491,12 @@ class Session:
                     review = ai_note(stats.death_reviews)
                     if review:
                         extra = f"{extra} {review}" if extra else review
+                    if derank:
+                        note = (f"End the line with this question, in your own voice: \"{derank}\" "
+                                "It is a reflection question. Do not answer it, and give no tactic.")
+                        extra = f"{extra} {note}" if extra else note
                     focus = self.routine.focus() if self.routine else None
-                    if focus and n % 3 == 0:
+                    if focus and n % 3 == 0 and not derank:
                         note = (f"The player's session focus is: {focus}. Remind them of it in a few words, "
                                 "as a habit for the next round, not as a tactic.")
                         extra = f"{extra} {note}" if extra else note
@@ -679,6 +690,7 @@ class Session:
         self.coach.new_match()
         self.analyzer.new_match()
         self.analyzer.round_no = 1
+        self.loss_run, self.last_blame_round = 0, -9
         self.talk.clear()
         self.report = Report(self.cfg.get("reports_dir", "reports"),
                              show_crosshair=self.cfg["checks"]["crosshair"].get("enabled", True))
@@ -1152,6 +1164,23 @@ class Session:
         print(f"[routine] {text}")
         return text
 
+    def _derank_question(self, n, won, stats):
+        """One derank question or reminder for this round end, or None (Slayerkey's three derank principles)."""
+        if not self.routine:
+            return None
+        from .routine import DERANK
+
+        keys = self.routine.derank_keys()
+        if "kind" in keys and not won and self.loss_run >= 3 and self.loss_run % 3 == 0:
+            return ("A run of lost rounds says nothing about you as a player. "
+                    "Mistakes are how you improve. What would have made that good?")
+        if "blame" in keys and not won and stats.deaths and n - self.last_blame_round >= 2:
+            self.last_blame_round = n
+            return DERANK["blame"]["question"]
+        if "plan" in keys and n % 3 == 1:
+            return DERANK["plan"]["question"]
+        return None
+
     def _routine_agent(self, agent):
         if not self.routine:
             return
@@ -1218,7 +1247,12 @@ class Session:
                         print(f"[routine] Could not add the note to the report: {exc}")
                 else:
                     self.report.journal.append((clock, kind, arg))
-                self._say("Saved in your journal.")
+                if r.self_talk(arg):
+                    # Slayerkey's third derank principle: do not beat yourself up.
+                    self._say("Saved. Be kind to yourself: you are human, and mistakes are how you improve. "
+                              "Turn it into one thing you can fix. What would have made it good?")
+                else:
+                    self._say("Saved in your journal.")
             elif intent == "warmup":
                 r.mark_warmup()
                 self._say("Warm-up done. Good.")

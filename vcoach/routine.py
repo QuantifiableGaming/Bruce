@@ -32,7 +32,27 @@ DEFAULTS = {
     "done_days": [],
     "sessions": [],
     "checkins": {},              # week number (as text) -> {"improved", "repeating", "next", "feedback"}
+    "derank": "auto",            # The derank principle to work on: "auto" (one each week), a key of DERANK, or "all".
 }
+
+# The three derank principles from Slayerkey's routine video. Questions and reminders only: never tactics.
+DERANK = {
+    "blame": {"name": "Absorb the blame",
+              "say": "Look at your own mistakes, not your teammates'. Ask: what could I do differently?",
+              "question": "What could you do differently?"},
+    "plan": {"name": "Have a plan before each round",
+             "say": "Do not waste the buy phase. Start each round with one thing you will try.",
+             "question": "What is your plan this round?"},
+    "kind": {"name": "Do not beat yourself up",
+             "say": "The result says nothing about you as a player. A mistake you can see is one you can fix.",
+             "question": "Mistakes are how you improve. What would have made that good?"},
+}
+DERANK_ORDER = ["blame", "plan", "kind"]
+# Words that sound like beating yourself up, in a journal note or a chat.
+SELF_TALK = ["i'm trash", "im trash", "i am trash", "i suck", "i'm so bad", "i am so bad", "i'm terrible",
+             "i am terrible", "i'm useless", "i am useless", "i'm garbage", "i'm hopeless", "i can't aim",
+             "i'm the worst", "i am the worst", "i'm bad at this", "i'm playing terrible", "i'm playing badly",
+             "i hate myself", "i'm awful", "i am awful"]
 QUEUE_MODES = ("competitive", "premier", "unrated", "swiftplay")   # Games that count for the block and the stop rule.
 
 
@@ -85,7 +105,7 @@ class Routine:
         """Take the settings from the file (the Routine page may have changed them). Keep the sessions."""
         fresh = self.load()
         for key in ("start_date", "rank", "goal", "main_agent", "block_games", "stop_losses_in_row", "stop_games",
-                    "done_days", "checkins"):
+                    "done_days", "checkins", "derank"):
             self.data[key] = fresh.get(key, self.data.get(key))
         # A focus typed on the Routine page while the coach runs.
         mine, theirs = self.session(create=False), None
@@ -120,6 +140,33 @@ class Routine:
         return {"day": day, "week": w, "week_name": wk.get("name", ""), "base": wk.get("base", ""),
                 "focus": d.get("focus", ""), "action": d.get("action", ""), "done": day in self.data["done_days"]}
 
+    def derank_keys(self):
+        """The derank principles in use: one each week ("auto"), one you picked, or all of them."""
+        choice = str(self.data.get("derank") or "auto")
+        if choice == "all":
+            return list(DERANK_ORDER)
+        if choice in DERANK:
+            return [choice]
+        day = self.day()
+        if not day:
+            return list(DERANK_ORDER)          # No plan yet: all three.
+        week = week_of(day)
+        if week <= 3:
+            return [DERANK_ORDER[week - 1]]
+        return list(DERANK_ORDER)              # Week 4 and the last days: revisit all three.
+
+    def derank_line(self):
+        keys = self.derank_keys()
+        if len(keys) == 1:
+            d = DERANK[keys[0]]
+            return f"This week's derank principle: {d['name']}. {d['say']}"
+        return "This week, revisit the three derank principles: absorb the blame, plan each round, and be kind to yourself."
+
+    @staticmethod
+    def self_talk(text):
+        t = " " + str(text or "").lower().replace("’", "'") + " "
+        return any(f" {w} " in t or f" {w}," in t or f" {w}." in t for w in SELF_TALK)
+
     def intro_line(self):
         """What the coach says at the first start of the day."""
         p = self.day_plan()
@@ -129,7 +176,7 @@ class Routine:
         focus = self.focus()
         if focus and focus.lower() != p["focus"].lower():
             text += f" Your session focus: {focus}."
-        return text + " Before you play, how do you feel? Say Friday, I feel, then your answer."
+        return text + " " + self.derank_line() + " Before you play, how do you feel? Say Friday, I feel, then your answer."
 
     # --- sessions ---
     def session(self, create=True):
@@ -271,9 +318,11 @@ class Routine:
         p = self.day_plan()
         s = self.session(create=False) or {}
         settings = {k: self.data.get(k) for k in ("start_date", "rank", "goal", "main_agent", "block_games",
-                                                    "stop_losses_in_row", "stop_games")}
+                                                    "stop_losses_in_row", "stop_games", "derank")}
         plan = [self.day_plan(d) for d in range(1, DAYS + 1)] if self.data.get("start_date") else \
             [dict(self.plan["days"].get(d, {}), day=d, week=week_of(d), done=False) for d in range(1, DAYS + 1)]
         return {"settings": settings, "today": p, "focus": self.focus(), "session": s, "plan": plan,
                 "weeks": {str(k): v for k, v in self.plan["weeks"].items()}, "checkins": self.data["checkins"],
-                "checkin_due": self.checkin_due(), "sessions": self.data["sessions"][-14:][::-1]}
+                "checkin_due": self.checkin_due(), "sessions": self.data["sessions"][-14:][::-1],
+                "derank": {"keys": self.derank_keys(), "line": self.derank_line(),
+                           "all": [dict(v, key=k) for k, v in DERANK.items()]}}
