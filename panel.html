@@ -386,6 +386,7 @@
           <div id="rtStrafe"></div>
         </div>
       </div>
+      <div class="card md" id="rtLesson"></div>
       <div class="card" id="rtCheckin"></div>
       <div class="card md"><h2>The 30 days</h2><div id="rtPlan" style="overflow-x:auto"></div></div>
     </section>
@@ -611,6 +612,9 @@ async function loadRoutine() {
   $("rtStrafe").innerHTML = (sg.last || []).length
     ? `<p>Best score: <b>${sg.best}</b></p><table><thead><tr><th>Date</th><th>Score</th><th>Clean 2SS</th><th>Best streak</th><th>Sprays</th></tr></thead><tbody>${sg.last.map((g) => `<tr><td>${esc(g.date)}</td><td>${g.score}</td><td>${g.twoss} of ${g.bursts}</td><td>${g.best_streak}</td><td>${g.sprays}</td></tr>`).join("")}</tbody></table>`
     : '<p class="note">No games yet.</p>';
+  const L = RT.lesson;
+  $("rtLesson").innerHTML = L ? `<h2>2SS lesson</h2><p>${esc(L.intro)}</p><ol>${L.steps.map((x) => `<li><b>${esc(x.name)}.</b> ${esc(x.text.replace(/^Step \d\. /, ""))}</li>`).join("")}</ol>
+    <p class="note">For a guided lesson, go to the Range, turn off Infinite Ammo, and say "Friday, teach me 2SS". The coach watches your bursts and moves to the next step when you do each step 5 times.</p>` : "";
   const due = RT.checkin_due, auto = RT.checkin_auto || {};
   const done = Object.entries(RT.checkins || {}).map(([w, c]) => `<li>Week ${esc(w)}: next focus <b>${esc(c.next)}</b>${c.repeating ? " · repeating: " + esc(c.repeating) : ""}</li>`).join("");
   $("rtCheckin").innerHTML = `<h2>Weekly check-in</h2>` + (due

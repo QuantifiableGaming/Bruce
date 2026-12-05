@@ -33,6 +33,9 @@ GROUPS = [
          "journal, then your note"),
         ("{coach}, check in", "The weekly check-in: what improved, and what keeps repeating.", "weekly check in"),
         ("{coach}, warm up done", "Marks your warm-up when you did not play a Deathmatch.", "I warmed up"),
+        ("{coach}, teach me 2SS", "In the Range: a guided 2SS lesson in 3 steps. The coach watches your bursts and "
+                                  "goes to the next step when you do each step 5 times.",
+         "2SS lesson, explain 2SS, stop the lesson"),
         ("{coach}, start the strafe game", "In the Range: 60 seconds of 2SS (two shots, strafe), scored, with a "
                                            "result card. Turn off Infinite Ammo first.",
          "start two s s, stop the strafe game"),

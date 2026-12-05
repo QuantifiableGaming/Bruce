@@ -419,6 +419,9 @@ class PanelServer(EditorServer):
         info["maps_ranked"] = history.map_rates(entries, "ranked")
         games = load_results(os.path.join(reports, "strafe_games.jsonl"))
         info["strafe"] = {"best": max((g["score"] for g in games), default=None), "last": games[-5:][::-1]}
+        from .lesson import text_lesson
+
+        info["lesson"] = text_lesson()
         week = info.get("checkin_due")
         if week:
             a, b = r.week_dates(week)

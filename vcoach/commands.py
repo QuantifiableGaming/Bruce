@@ -3,7 +3,7 @@ import re
 
 # Commands that never give performance guidance. They run at once, even mid-round.
 INSTANT = {"mute", "unmute", "personality", "help", "repeat", "wake", "mark", "intro", "outro", "replay", "slowmo",
-           "challenge", "strafe_game", "set_focus", "plan", "journal", "warmup", "checkin"}
+           "challenge", "strafe_game", "lesson", "set_focus", "plan", "journal", "warmup", "checkin"}
 # Commands for content creators. mark, intro and outro run at once. roast, hype, rate and recap
 # talk about your play, so they wait for the end of the round like the coaching answers.
 CREATOR = {"mark", "replay", "slowmo", "intro", "outro", "roast", "hype_me", "rate", "recap"}
@@ -58,7 +58,7 @@ HELP_TEXT = ("Say Hey {coach} to chat about anything. "
              "mute, unmute, or switch to a personality. To keep a fact about you: remember that, then the fact. "
              "Also: what do you know about me, and forget that. For your routine: my focus is, then the focus, "
              "what's my focus, I feel, then how you feel, journal, then a note, and check in. "
-             "In the Range: start the challenge, and start the strafe game. For videos: mark that, replay that, slow mo, rate that round, roast me, "
+             "In the Range: start the challenge, start the strafe game, and teach me two s s. For videos: mark that, replay that, slow mo, rate that round, roast me, "
              "hype me up, recap, say hi, and sign off.")
 
 # Words the speech recognizer often hears instead of the real word.
@@ -138,7 +138,12 @@ def parse(text, personalities):
         return ("mute", None)
     # The 2SS game. The speech text has no digits: "2SS" is heard as "two s s".
     game = ["strafe game", "two s s", "two ss", "too s s", "to s s", "two s's", "two esses", "burst game",
-            "two shot strafe", "two shot game"]
+            "two shot strafe", "two shot game", "ss"]
+    if _has(t, ["stop the lesson", "cancel the lesson", "end the lesson", "stop lesson", "quit the lesson"]):
+        return ("lesson", "stop")
+    lesson = ["teach me", "lesson", "explain", "how do i", "what is", "what's", "show me how"]
+    if _has(t, game + ["two shot", "strafe"]) and _has(t, lesson):
+        return ("lesson", "stop" if _has(t, ["stop", "cancel", "end", "quit"]) else "start")
     if _has(t, game) and _has(t, ["stop", "cancel", "end", "quit"]):
         return ("strafe_game", "stop")
     if _has(t, game):

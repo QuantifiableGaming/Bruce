@@ -261,6 +261,7 @@ class Session:
         self.analyzer.on_burst = self._on_burst
         self.challenge = None          # challenge.Challenge while a Range challenge runs
         self.strafe_game = None        # strafe_game.StrafeGame while the 2SS game runs
+        self.lesson = None             # lesson.Lesson while the 2SS lesson runs
         # The 30-day routine (reports/routine.json). Only in the live coach: replays must not change it.
         self.routine = None
         self.routine_check_t = -1e9
@@ -970,11 +971,39 @@ class Session:
         print(f"[2ss] {shots} shot{'s' if shots != 1 else ''}: "
               + {"2ss": "2SS (burst, then a strafe)", "still": "no strafe after the burst",
                  "spray": "a spray (4 shots or more)"}[kind])
+        if self.lesson is not None:
+            for line in self.lesson.add(kind):
+                self._say(line)
+            print(f"[lesson] {self.lesson.progress()}")
+            if self.lesson.done:
+                self.lesson = None
+                if self.routine:
+                    self.routine.mark_warmup()
+            return
         g = self.strafe_game
         if g is None:
             return
         line = g.add(kind, self.now)
         if line:
+            self._say(line)
+
+    def _lesson_command(self, arg):
+        from .lesson import Lesson
+
+        if arg == "stop":
+            self._say("Lesson stopped." if self.lesson else "No lesson is running.")
+            self.lesson = None
+            return
+        if self.analyzer.match.in_match:
+            self._say("The 2SS lesson is for the Range. Start it there.")
+            return
+        if not self.analyzer._keys_on():
+            self._say("The lesson needs the key reader. Press a key or click once, then ask again.")
+            return
+        self.strafe_game = None
+        self.lesson = Lesson()
+        print("[lesson] 2SS lesson started.")
+        for line in self.lesson.start():
             self._say(line)
 
     def _strafe_command(self, arg):
@@ -991,6 +1020,7 @@ class Session:
             self._say("The strafe game needs the key reader. Press a key or click once, then start it again.")
             return
         secs = int((self.cfg.get("strafe_game") or {}).get("seconds", 60))
+        self.lesson = None
         self.strafe_game = StrafeGame(self.now, secs)
         print(f"[2ss] Strafe game started: {secs} seconds.")
         self._say(f"Strafe game. {secs} seconds. Two shots, strafe, two shots, strafe. Go.")
@@ -1018,6 +1048,8 @@ class Session:
 
     def _tick_extras(self, t):
         """Once a frame: the strafe game clock, and the routine (start of day, Deathmatch warm-up)."""
+        if self.lesson is not None and self.analyzer.match.in_match:
+            self.lesson = None
         g = self.strafe_game
         if g is not None:
             if self.analyzer.match.in_match:
@@ -1175,7 +1207,7 @@ class Session:
     CHAT = "\x00chat:"                   # ... and "Hey Bruce" (chat mode) with this.
     # In chat mode these still work as commands. Anything else is chat.
     CHAT_COMMANDS = {"wake", "mute", "unmute", "help", "repeat", "replay", "slowmo", "challenge", "mark", "personality",
-                     "strafe_game", "set_focus", "plan", "journal", "warmup", "checkin",
+                     "strafe_game", "lesson", "set_focus", "plan", "journal", "warmup", "checkin",
                      "remember", "forget", "profile", "roast", "hype_me", "rate", "recap", "intro", "outro"}
     IGNORE_FOLLOW_UPS = {"ok", "okay", "yeah", "yes", "no", "thanks", "thank you", "cheers", "cool", "nice", "huh",
                          "right", "alright", "sure", "mm", "the", "a"}
@@ -1216,6 +1248,8 @@ class Session:
             self._challenge_command(arg)
         elif intent == "strafe_game":
             self._strafe_command(arg)
+        elif intent == "lesson":
+            self._lesson_command(arg)
         elif intent in ("set_focus", "plan", "journal", "warmup", "checkin"):
             self._routine_command(intent, arg)
         elif intent in ("remember", "forget", "profile"):
