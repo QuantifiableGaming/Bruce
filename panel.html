@@ -630,6 +630,16 @@ async function loadJourney() {
         ${J.trend.length ? `<p class="note">Your first ${J.trend_n} matches of the journey against your last ${J.trend_n}.</p><div class="md"><table><thead><tr><th>Habit</th><th>Start</th><th>Now</th><th></th></tr></thead><tbody>${J.trend.map((x) => `<tr><td>${esc(x.label)}</td><td>${x.first}${x.percent ? "%" : ""}</td><td>${x.last}${x.percent ? "%" : ""}</td><td>${x.better === null ? "" : x.better ? "&#9650; better" : "&#9660; worse"}</td></tr>`).join("")}</tbody></table></div>` : '<p class="note">Play 2 matches to see your habits change.</p>'}
       </div>
     </div>
+    <div class="grid2">
+      <div class="card"><h2>Day by day</h2>
+        ${J.daily.length ? `<div class="md"><table><thead><tr><th>Date</th><th>Range</th><th>Deathmatches</th><th>Games</th><th>Warm-up</th></tr></thead><tbody>${J.daily.map((d) => `<tr><td>${esc(d.date)}</td><td>${d.range_min} min</td><td>${d.deathmatches}</td><td>${d.games}${d.games ? ` (${d.won} won)` : ""}</td><td>${d.warmup ? "&#10003;" : ""}</td></tr>`).join("")}</tbody></table></div>` : '<p class="note">No days yet.</p>'}
+        <p class="note">The plan: 10 minutes in the Range, then 1 or 2 Deathmatches, before ranked.</p>
+      </div>
+      <div class="card"><h2>Deathmatches</h2>
+        ${J.deathmatches.length ? `<div class="md"><table><thead><tr><th>Date</th><th>Minutes</th><th>2SS</th><th>Moving shots</th><th>Crosshair at head</th></tr></thead><tbody>${J.deathmatches.map((d) => `<tr><td>${esc(d.date)}</td><td>${d.minutes ?? ""}</td><td>${d.twoss ?? "–"}${d.twoss != null ? "%" : ""}</td><td>${d.moving ?? "–"}${d.moving != null ? "%" : ""}</td><td>${d.crosshair_ok ?? "–"}${d.crosshair_ok != null ? "%" : ""}</td></tr>`).join("")}</tbody></table></div>` : '<p class="note">No Deathmatches yet.</p>'}
+        <p class="note">Goals: 2SS in 90% of bursts, few moving shots, and the crosshair at head height.</p>
+      </div>
+    </div>
     <p class="note">To start again, say "Friday, start a new journey".</p>`;
   $("jySet").onclick = async () => { const r = await api("/api/journey/rank", { rank: $("jyNew").value }); if (r) { toast(r.said); loadJourney(); } };
 }
@@ -656,7 +666,7 @@ async function loadRoutine() {
   const s = RT.session || {};
   const games = (s.games || []).map((g) => `${esc(g.time)} ${esc(g.result || "?")} ${esc(g.mode || "")} ${esc(g.agent || "")} ${esc(g.map || "")}`).join("<br>");
   const notes = (s.journal || []).map((j) => `<li>${esc(j.time)} (${esc(j.kind)}): ${esc(j.text)}</li>`).join("");
-  $("rtSession").innerHTML = `<p class="note">Today: ${(s.games || []).length} games${s.warmup ? " · warm-up done" : " · no warm-up yet"}</p>`
+  $("rtSession").innerHTML = `<p>${esc(RT.today_line || "")}</p><p class="note">${s.warmup ? "Warm-up done" : "No warm-up yet"}</p>`
     + (games ? `<p>${games}</p>` : "") + (notes ? `<ul>${notes}</ul>` : "");
   const maps = RT.maps || [];
   $("rtMaps").innerHTML = maps.length

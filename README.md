@@ -440,6 +440,9 @@ The coach says your journey back to you and starts day 1 of the 30-day routine t
 - **Progress:** say "Friday, how's my journey?" for the day, your rank against your goal, and your record since the start.
 - **Journey page:** your start rank, current rank and goal on a bar, your rank history, your wins and losses since the start, how many matches you played on your focus agent, and your first matches against your latest ones for each habit (moving shots, sprays, deaths, reloads, 2SS).
 - **Start again:** say "Friday, start a new journey".
+- **Deathmatch:** a Deathmatch has no rounds, so the coach measures it as a session. It starts when the Deathmatch banner shows and the HUD is up, and ends when the HUD is gone for 25 seconds (the end screen or the menu). Then the coach says your 2SS percent against the goal of 90, your moving shots, and how often your crosshair was at head height. It also says which Deathmatch of the day it was (the plan says 1 or 2). Each Deathmatch is saved in the history and in the Deathmatches table on the Journey page. Deathmatches are compared only with other Deathmatches, never with your matches.
+- **Range time:** the coach counts the minutes when the HUD is up outside a match and outside a Deathmatch. That is the Range. After 10 minutes (the video's warm-up), it says so and marks your warm-up as done. Say "Friday, how long in the Range?" for today's Range minutes, Deathmatches and games. The Journey page has one line for each day.
+- **Crosshair at head height:** in matches and Deathmatches, the coach counts the fights where your crosshair was within the crosshair tolerance of the enemy's head. This needs `checks.crosshair.enabled: true`.
 
 ## 30-day routine
 

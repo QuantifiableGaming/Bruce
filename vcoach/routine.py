@@ -240,6 +240,11 @@ class Routine:
         rank, goal = self.data.get("rank"), self.data.get("goal")
         a, b, c = rank_index(j.get("start_rank")), rank_index(rank), rank_index(goal)
         games = [e for e in history.matches(entries) if e.get("date", "")[:10] >= j["started"]]
+        dms = [e for e in games if e.get("mode") == "deathmatch"]
+        games = [e for e in games if e.get("mode") != "deathmatch"]      # Deathmatches have their own table.
+        dm_rows = [dict(date=e.get("date"), minutes=e.get("minutes"), **{k: history.rates(e).get(k) for k in
+                                                                         ("twoss", "moving", "crosshair_ok")})
+                   for e in dms[-10:][::-1]]
         played = [e for e in games if e.get("result") in ("VICTORY", "DEFEAT")]
         won = sum(e["result"] == "VICTORY" for e in played)
         agent = (self.data.get("main_agent") or "").lower()
@@ -257,10 +262,13 @@ class Routine:
                 x, y = avg(first), avg(last)
                 if x is None or y is None:
                     continue
+                if name in history.PERCENT:
+                    x, y = round(x), round(y)
                 better = (y < x) if smaller_better else (y > x)
                 trend.append({"label": label, "first": x, "last": y, "better": better if x != y else None,
                               "percent": name in history.PERCENT})
         return {"started": j["started"], "day": self.day(), "days": DAYS, "start_rank": j.get("start_rank"),
+                "daily": self.daily(), "deathmatches": dm_rows,
                 "rank": rank, "goal": goal, "agent": self.data.get("main_agent"),
                 "ranks": j.get("ranks", []), "ladder": RANKS,
                 "idx": {"start": a, "now": b, "goal": c},
@@ -359,6 +367,48 @@ class Routine:
     def queue_games(s):
         return [g for g in s.get("games", []) if (g.get("mode") or "competitive") in QUEUE_MODES]
 
+    RANGE_WARMUP_S = 600               # 10 minutes in the Range is the video's warm-up.
+
+    def add_range(self, seconds):
+        """Add Range time to today. Returns True when this makes the 10-minute Range warm-up complete."""
+        s = self.session()
+        before = s.get("range_s", 0.0)
+        s["range_s"] = round(before + seconds, 1)
+        done = before < self.RANGE_WARMUP_S <= s["range_s"]
+        if done:
+            s["warmup"] = True
+        self.save()
+        return done
+
+    def deathmatches_today(self):
+        s = self.session(create=False) or {}
+        return sum(1 for g in s.get("games", []) if g.get("mode") == "deathmatch")
+
+    def daily(self, days=14):
+        """One line for each recent day: date, Range minutes, Deathmatches, games, wins, warm-up."""
+        out = []
+        for s in self.data["sessions"][-days:][::-1]:
+            games = self.queue_games(s)
+            out.append({"date": s.get("date"), "range_min": round(s.get("range_s", 0) / 60),
+                        "deathmatches": sum(1 for g in s.get("games", []) if g.get("mode") == "deathmatch"),
+                        "games": len(games), "won": sum(1 for g in games if g.get("result") == "VICTORY"),
+                        "warmup": bool(s.get("warmup"))})
+        return out
+
+    def today_line(self):
+        s = self.session(create=False) or {}
+        mins = round(s.get("range_s", 0) / 60)
+        dms = self.deathmatches_today()
+        text = f"Today: {mins} minute{'s' if mins != 1 else ''} in the Range"
+        text += f", {dms} Deathmatch{'es' if dms != 1 else ''}"
+        games = len(self.queue_games(s))
+        text += f", and {games} game{'s' if games != 1 else ''}."
+        if mins < 10:
+            text += " The warm-up is 10 minutes in the Range."
+        if dms < 1:
+            text += " The plan says 1 or 2 Deathmatches before ranked."
+        return text
+
     def mark_warmup(self):
         s = self.session()
         if not s.get("warmup"):
@@ -454,5 +504,6 @@ class Routine:
         return {"settings": settings, "today": p, "focus": self.focus(), "session": s, "plan": plan,
                 "weeks": {str(k): v for k, v in self.plan["weeks"].items()}, "checkins": self.data["checkins"],
                 "checkin_due": self.checkin_due(), "sessions": self.data["sessions"][-14:][::-1],
+                "today_line": self.today_line(),
                 "derank": {"keys": self.derank_keys(), "line": self.derank_line(),
                            "all": [dict(v, key=k) for k, v in DERANK.items()]}}

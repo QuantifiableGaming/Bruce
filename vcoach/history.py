@@ -21,8 +21,11 @@ METRICS = {
     "bad_reloads": ("bad reloads per round", lambda m: _rate(m["bad_reloads"], m["rounds"], pct=False), True, ("rounds", 5)),
     # 2SS (two-shot strafe): short bursts followed by a strafe, of all judged bursts. Bigger is better.
     "twoss": ("bursts with a 2SS", lambda m: _rate(m["twoss"], m["twoss_judged"]), False, ("twoss_judged", 5)),
+    # Crosshair placement: fights where the crosshair was at head height when the enemy appeared. Bigger is better.
+    "crosshair_ok": ("fights with the crosshair at head height",
+                     lambda m: _rate(m["crosshair_good"], m["fights"]), False, ("fights", 5)),
 }
-PERCENT = ("moving", "long_sprays", "no_counter", "twoss")
+PERCENT = ("moving", "long_sprays", "no_counter", "twoss", "crosshair_ok")
 
 
 def _rate(part, whole, pct=True):
@@ -40,6 +43,8 @@ def mode_kind(mode):
     mode = (mode or "").lower()
     if not mode:
         return ""
+    if mode == "deathmatch":
+        return "deathmatch"            # 6 Dec: Deathmatch sessions are compared only with each other.
     return "ranked" if mode in RANKED else "casual" if mode in CASUAL else "other"
 
 
@@ -55,12 +60,13 @@ def same_kind(entries, mode):
     When the mode is not known, all matches count, as before."""
     kind = mode_kind(mode)
     if not kind:
-        return list(entries)
+        return [e for e in entries if mode_kind(e.get("mode")) != "deathmatch"]
     return [e for e in entries if mode_kind(e.get("mode")) == kind]
 
 
-def summarize(rounds, result, won, lost, personality=None, when=None, mode=None, agent=None, map_name=None):
-    """One history line from the RoundStats of one match."""
+def summarize(rounds, result, won, lost, personality=None, when=None, mode=None, agent=None, map_name=None,
+              tolerance=18):
+    """One history line from the RoundStats of one match (or of one Deathmatch, as one "round")."""
     s = lambda k: sum(getattr(r, k, 0) for r in rounds)
     offsets = [o for r in rounds for o in r.crosshair_offsets]
     return {
@@ -70,6 +76,7 @@ def summarize(rounds, result, won, lost, personality=None, when=None, mode=None,
         "moving": s("moving_bursts"), "long_sprays": s("long_sprays"), "bad_reloads": s("bad_reloads"),
         "stops": s("stops"), "counter": s("counter_stops"),
         "fights": len(offsets), "crosshair": round(median(offsets), 1) if offsets else None,
+        "crosshair_good": sum(1 for o in offsets if abs(o) <= tolerance),
         "personality": personality or "", "mode": (mode or "").lower(),
         "twoss": s("twoss"), "twoss_judged": s("twoss_judged"), "twoss_sprays": s("twoss_sprays"),
         "agent": agent or "", "map": map_name or "",

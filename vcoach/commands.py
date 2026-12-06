@@ -4,7 +4,7 @@ import re
 # Commands that never give performance guidance. They run at once, even mid-round.
 INSTANT = {"mute", "unmute", "personality", "help", "repeat", "wake", "mark", "intro", "outro", "replay", "slowmo",
            "challenge", "strafe_game", "lesson", "set_focus", "plan", "journal", "warmup", "checkin", "warmup_guide",
-           "next", "twoss_stats", "journey", "rank_update"}
+           "next", "twoss_stats", "journey", "rank_update", "today"}
 # Commands for content creators. mark, intro and outro run at once. roast, hype, rate and recap
 # talk about your play, so they wait for the end of the round like the coaching answers.
 CREATOR = {"mark", "replay", "slowmo", "intro", "outro", "roast", "hype_me", "rate", "recap"}
@@ -109,6 +109,10 @@ def parse(text, personalities):
         # 19 Nov: "remember the have friday remember my favorite food..." (the wake word heard twice).
         fact = re.split(r"\b(?:remember|don't forget)\b(?: that)?", m.group(1))[-1].strip()
         return ("remember", fact or m.group(1))
+    if _has(t, ["how long in the range", "how long have i been in the range", "how long was i in the range",
+                "time in the range", "minutes in the range", "range time", "time in range", "how many deathmatches", "deathmatches today",
+                "how many death matches", "death matches today", "today's numbers", "my day so far"]):
+        return ("today", None)
     # The journey: rank, goal and agent, asked by the coach.
     if _has(t, ["new journey", "restart my journey", "start over my journey", "reset my journey"]):
         return ("journey", "new")

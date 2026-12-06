@@ -263,6 +263,9 @@ class Session:
         self.strafe_game = None        # strafe_game.StrafeGame while the 2SS game runs
         self.lesson = None             # lesson.Lesson while the 2SS lesson runs
         self.warmup_guide = None       # warmup.Warmup while the guided Range warm-up runs
+        self.dm = None                 # While a Deathmatch runs: {"start_t"}
+        self.range_tick_t = None       # The last Range-time check
+        self.range_pending = 0.0       # Range seconds not saved yet
         self.journey_ask = None        # While the coach asks the journey questions: {"step", "rank", "goal", "tries", "t"}
         self.follow_up_override = None  # A longer answer window for the next follow-up (the journey questions)
         self.loss_run = 0              # Rounds lost in a row (the derank reminder)
@@ -641,7 +644,7 @@ class Session:
             agent = self.analyzer.match.agent[0] if getattr(self.analyzer.match, "agent", None) else None
             map_name = getattr(self.analyzer.match, "map", None)
             entry = history.summarize(self.analyzer.rounds, result, self.coach.won, self.coach.lost, name, mode=mode,
-                                      agent=agent, map_name=map_name)
+                                      agent=agent, map_name=map_name, tolerance=self._crosshair_tol())
             self.report.map_name, self.report.agent = map_name, agent
             routine_lines = []
             if self.routine and not stopped:
@@ -1140,9 +1143,12 @@ class Session:
                 line = g.tick(t)
                 if line:
                     self._say(line)
-        if self.routine is None or t - self.routine_check_t < 5.0:
+        if t - self.routine_check_t < 2.0:
             return
         self.routine_check_t = t
+        self._check_deathmatch(t)
+        if self.routine is None:
+            return
         try:
             if str(getattr(self.analyzer.match, "mode", "") or "").upper() == "DEATHMATCH":
                 self.routine.mark_warmup()
@@ -1167,6 +1173,122 @@ class Session:
         text += f"What keeps repeating: {repeating} " if repeating else ""
         text += "Write your answers for next week's focus on the Routine page."
         print(f"[routine] {text}")
+        return text
+
+    # ---------- Deathmatch sessions ----------
+
+    DM_END_S = 25.0                    # No HUD for this long: the Deathmatch is over (end screen or menu).
+
+    def _crosshair_tol(self):
+        return float(((self.cfg.get("checks") or {}).get("crosshair") or {}).get("tolerance_px_at_1080", 18))
+
+    def _check_deathmatch(self, t):
+        """6 Dec: a Deathmatch has no rounds, so it never starts a "match". The coach still measures it:
+        it starts when the Deathmatch banner shows and the HUD is up, and ends when the HUD is gone for 25 s."""
+        match = self.analyzer.match
+        mode = str(getattr(match, "mode", "") or "").upper()
+        hud_t = self.analyzer.last_hud_ok_t
+        hud_up = hud_t is not None and t - hud_t < 3.0
+        # Range time: the HUD is up, and this is not a match and not a Deathmatch.
+        last, self.range_tick_t = self.range_tick_t, t
+        if last is not None and hud_up and not match.in_match and self.dm is None and mode != "DEATHMATCH":
+            self.range_pending += min(5.0, t - last)
+        if self.range_pending >= 30.0 or (self.range_pending and (match.in_match or mode == "DEATHMATCH")):
+            self._save_range_time()
+        if self.dm is None:
+            if mode == "DEATHMATCH" and hud_up and not match.in_match:
+                self.dm = {"start_t": t}
+                self.analyzer.clear_round()
+                print("[dm] Deathmatch started. Measuring 2SS, moving shots and crosshair placement.")
+                if self.routine:
+                    self.routine.mark_warmup()
+            return
+        gone = hud_t is None or t - hud_t > self.DM_END_S
+        if match.in_match or mode != "DEATHMATCH" or gone:
+            self._finish_deathmatch(t, hud_t if gone and hud_t else t)
+
+    def _save_range_time(self):
+        secs, self.range_pending = self.range_pending, 0.0
+        if not self.routine or secs <= 0:
+            return
+        try:
+            if self.routine.add_range(secs):
+                print("[routine] 10 minutes in the Range: warm-up done.")
+                self._say("That is 10 minutes in the Range. Warm-up done. Now one or two Deathmatches.")
+        except OSError as exc:
+            print(f"[routine] Could not save the Range time: {exc}")
+
+    def _finish_deathmatch(self, t, end_t):
+        from . import history
+
+        dm, self.dm = self.dm, None
+        self.analyzer.match.mode = None    # Else the Range after it would look like a new Deathmatch.
+        st = self.analyzer.round
+        self.analyzer.clear_round()
+        name = "Mix" if self.picker.is_mix else self.coach.lines.get("name")
+        agent = self.analyzer.match.agent[0] if getattr(self.analyzer.match, "agent", None) else None
+        entry = history.summarize([st], "", 0, 0, name, mode="deathmatch", agent=agent,
+                                  map_name=getattr(self.analyzer.match, "map", None), tolerance=self._crosshair_tol())
+        entry["rounds"] = 0
+        entry["minutes"] = round(max(0.0, end_t - dm["start_t"]) / 60, 1)
+        if entry["judged"] + entry["twoss_judged"] + entry["fights"] < 5:
+            print("[dm] Deathmatch over. Too few fights to save.")
+            return
+        hist_path = os.path.join(self.report.out_dir, "history.jsonl")
+        earlier = [e for e in history.load(hist_path) if e.get("mode") == "deathmatch"]
+        try:
+            history.add(entry, hist_path)
+        except OSError as exc:
+            print(f"[history] Could not save the Deathmatch: {exc}")
+        text = self._deathmatch_line(entry, earlier)
+        print(f"[dm] {text}")
+        if self.routine:
+            try:
+                self.routine.add_game("", "deathmatch", agent, entry.get("map"))
+                n = self.routine.deathmatches_today()
+                text += f" That is your {self._nth(n)} Deathmatch today."
+                if n == 1:
+                    text += " The plan says 1 or 2."
+                elif n >= 3:
+                    text += " That is more than the plan's 1 or 2. Time for ranked, or a break."
+            except OSError as exc:
+                print(f"[routine] Could not save the game: {exc}")
+        self._say(text)
+
+    @staticmethod
+    def _nth(n):
+        return {1: "first", 2: "second", 3: "third", 4: "fourth", 5: "fifth"}.get(n, f"{n}th")
+
+    @staticmethod
+    def _deathmatch_line(entry, earlier):
+        """The spoken Deathmatch debrief: 2SS against the 90 percent goal, moving shots, crosshair placement."""
+        from . import history
+
+        r = history.rates(entry)
+        parts = []
+        if r.get("twoss") is not None:
+            parts.append(f"2SS in {r['twoss']} percent of your bursts" + (", on the goal of 90." if r["twoss"] >= 90
+                                                                         else ". The goal is 90."))
+        if r.get("moving") is not None:
+            parts.append(f"You fired while moving in {r['moving']} percent of first shots.")
+        if r.get("crosshair_ok") is not None:
+            parts.append(f"Your crosshair was at head height in {r['crosshair_ok']} percent of fights.")
+        if not parts:
+            return "Deathmatch done. I saw too few fights to judge it."
+        text = "Deathmatch done. " + " ".join(p[0].upper() + p[1:] for p in parts)
+        last = [history.rates(e) for e in earlier[-3:]]
+        best, size = None, 0
+        for name, (label, _, smaller_better, _) in history.METRICS.items():
+            now = r.get(name)
+            was = [x[name] for x in last if x.get(name) is not None]
+            if now is None or not was or name not in history.PERCENT:
+                continue
+            avg = sum(was) / len(was)
+            gain = (avg - now) if smaller_better else (now - avg)
+            if abs(gain) >= 10 and abs(gain) > abs(size):
+                best, size = label, gain
+        if best:
+            text += f" {best.capitalize()}: {'better' if size > 0 else 'worse'} than your last Deathmatches."
         return text
 
     # ---------- the journey ----------
@@ -1409,7 +1531,7 @@ class Session:
     CHAT = "\x00chat:"                   # ... and "Hey Bruce" (chat mode) with this.
     # In chat mode these still work as commands. Anything else is chat.
     CHAT_COMMANDS = {"wake", "mute", "unmute", "help", "repeat", "replay", "slowmo", "challenge", "mark", "personality",
-                     "strafe_game", "lesson", "warmup_guide", "journey", "rank_update", "next", "twoss_stats", "set_focus", "plan", "journal", "warmup", "checkin",
+                     "strafe_game", "lesson", "warmup_guide", "journey", "rank_update", "today", "next", "twoss_stats", "set_focus", "plan", "journal", "warmup", "checkin",
                      "remember", "forget", "profile", "roast", "hype_me", "rate", "recap", "intro", "outro"}
     IGNORE_FOLLOW_UPS = {"ok", "okay", "yeah", "yes", "no", "thanks", "thank you", "cheers", "cool", "nice", "huh",
                          "right", "alright", "sure", "mm", "the", "a"}
@@ -1478,6 +1600,12 @@ class Session:
             self._twoss_stats()
         elif intent == "journey":
             self._journey_command(arg)
+        elif intent == "today":
+            if self.routine:
+                self._save_range_time()
+                self._say(self.routine.today_line())
+            else:
+                self._say("Today's numbers work only in the live coach.")
         elif intent == "rank_update":
             if self.routine:
                 text = self.routine.set_rank(arg)

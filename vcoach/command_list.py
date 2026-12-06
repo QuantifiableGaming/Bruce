@@ -31,6 +31,8 @@ GROUPS = [
          "start a new journey"),
         ("{coach}, I ranked up to Silver 1", "Saves your new rank and says how far you are from "
                                         "your goal.", "my rank is ..., I deranked to ..."),
+        ("{coach}, how long in the Range?", "Today's minutes in the Range, Deathmatches and games.",
+         "how many Deathmatches today"),
         ("{coach}, how's my journey?", "The day, your rank against your goal, and your record since the start.",
          "journey progress"),
         ("{coach}, my focus is ...", "Sets your session focus. The coach reminds you between rounds.",
