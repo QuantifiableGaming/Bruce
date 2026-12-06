@@ -432,6 +432,23 @@ class PanelServer(EditorServer):
             info["checkin_auto"] = {"week": week, "improved": improved or "", "repeating": repeating or ""}
         return info
 
+    def journey_post(self, what, body):
+        from .routine import RANKS, rank_gap
+
+        r = self._routine()
+        rank = str(body.get("rank") or "").strip()
+        if rank not in RANKS:
+            return 400, {"error": "Pick a rank from the list."}
+        if what == "start":
+            goal, agent = str(body.get("goal") or "").strip(), str(body.get("agent") or "").strip()[:20]
+            if goal not in RANKS or (rank_gap(rank, goal) or 0) <= 0:
+                return 400, {"error": "The goal must be a rank above your current rank."}
+            r.start_journey(rank, goal, agent)
+            return 200, {"ok": True}
+        if what == "rank":
+            return 200, {"ok": True, "said": r.set_rank(rank)}
+        return 404, {"error": "Unknown journey action."}
+
     def routine_post(self, what, body):
         from datetime import date
 
@@ -503,6 +520,11 @@ class PanelServer(EditorServer):
             return h._send(200, command_groups(cfg))
         if path == "/api/routine":
             return h._send(200, self.routine_info())
+        if path == "/api/journey":
+            from . import history
+
+            entries = history.load(os.path.join(self.root, "reports", "history.jsonl"))
+            return h._send(200, self._routine().journey_info(entries))
         if path == "/api/history":
             from . import history
 
@@ -590,6 +612,8 @@ class PanelServer(EditorServer):
                     self.set_value(["ai", "use_for"], valid)   # GLM keeps your spoken choices for the other AIs.
                 self.set_value(["ai", "post_match_analysis"], "review" in body["use_for"])
             return h._send(200, {"ok": True})
+        if path.startswith("/api/journey/"):
+            return h._send(*self.journey_post(path.rsplit("/", 1)[-1], body))
         if path.startswith("/api/routine/"):
             return h._send(*self.routine_post(path.rsplit("/", 1)[-1], body))
         if path == "/api/season":

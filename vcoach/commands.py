@@ -4,7 +4,7 @@ import re
 # Commands that never give performance guidance. They run at once, even mid-round.
 INSTANT = {"mute", "unmute", "personality", "help", "repeat", "wake", "mark", "intro", "outro", "replay", "slowmo",
            "challenge", "strafe_game", "lesson", "set_focus", "plan", "journal", "warmup", "checkin", "warmup_guide",
-           "next", "twoss_stats"}
+           "next", "twoss_stats", "journey", "rank_update"}
 # Commands for content creators. mark, intro and outro run at once. roast, hype, rate and recap
 # talk about your play, so they wait for the end of the round like the coaching answers.
 CREATOR = {"mark", "replay", "slowmo", "intro", "outro", "roast", "hype_me", "rate", "recap"}
@@ -60,7 +60,7 @@ HELP_TEXT = ("Say Hey {coach} to chat about anything. "
              "Also: what do you know about me, and forget that. For your routine: my focus is, then the focus, "
              "what's my focus, I feel, then how you feel, journal, then a note, and check in. "
              "In the Range: start the warm up, next, start the challenge, start the strafe game, and teach me two s s. "
-             "Any time: how's my two s s. For videos: mark that, replay that, slow mo, rate that round, roast me, "
+             "Any time: how's my two s s, start my journey, how's my journey, and my rank is, then your rank. For videos: mark that, replay that, slow mo, rate that round, roast me, "
              "hype me up, recap, say hi, and sign off.")
 
 # Words the speech recognizer often hears instead of the real word.
@@ -109,6 +109,18 @@ def parse(text, personalities):
         # 19 Nov: "remember the have friday remember my favorite food..." (the wake word heard twice).
         fact = re.split(r"\b(?:remember|don't forget)\b(?: that)?", m.group(1))[-1].strip()
         return ("remember", fact or m.group(1))
+    # The journey: rank, goal and agent, asked by the coach.
+    if _has(t, ["new journey", "restart my journey", "start over my journey", "reset my journey"]):
+        return ("journey", "new")
+    if _has(t, ["start my journey", "start a journey", "start the journey", "begin my journey", "start journey"]):
+        return ("journey", "start")
+    if _has(t, ["how's my journey", "how is my journey", "my journey", "journey progress", "journey status"]):
+        return ("journey", "status")
+    from .routine import parse_rank
+
+    if parse_rank(raw) and _has(t, ["my rank", "ranked up", "rank up", "deranked", "de ranked", "i'm now", "i am now",
+                                    "new rank", "i hit", "i got to", "i reached", "i'm in", "i am in"]):
+        return ("rank_update", parse_rank(raw))
     # The 30-day routine (Slayerkey's SkyHigh Routine): the session focus and the journal.
     m = re.match(r"^(?:set )?(?:my |the )?(?:session |today's )?focus (?:is |to |for today is |today is |for this session is )(.+)$", raw) \
         or re.match(r"^(?:today )?i(?:'m| am) focusing on (.+)$", raw) \

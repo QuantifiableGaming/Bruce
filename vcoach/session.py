@@ -263,6 +263,8 @@ class Session:
         self.strafe_game = None        # strafe_game.StrafeGame while the 2SS game runs
         self.lesson = None             # lesson.Lesson while the 2SS lesson runs
         self.warmup_guide = None       # warmup.Warmup while the guided Range warm-up runs
+        self.journey_ask = None        # While the coach asks the journey questions: {"step", "rank", "goal", "tries", "t"}
+        self.follow_up_override = None  # A longer answer window for the next follow-up (the journey questions)
         self.loss_run = 0              # Rounds lost in a row (the derank reminder)
         self.last_blame_round = -9     # The round of the last "what could you do differently?"
         # The 30-day routine (reports/routine.json). Only in the live coach: replays must not change it.
@@ -1114,6 +1116,9 @@ class Session:
 
     def _tick_extras(self, t):
         """Once a frame: the strafe game clock, and the routine (start of day, Deathmatch warm-up)."""
+        if self.journey_ask is not None and t - self.journey_ask["t"] > 90:
+            print("[journey] No answer: the journey questions stopped.")
+            self.journey_ask = None
         if self.lesson is not None and self.analyzer.match.in_match:
             self.lesson = None
         w = self.warmup_guide
@@ -1163,6 +1168,106 @@ class Session:
         text += "Write your answers for next week's focus on the Routine page."
         print(f"[routine] {text}")
         return text
+
+    # ---------- the journey ----------
+
+    JOURNEY_QUESTIONS = {
+        "rank": "What is your current rank? For example, Bronze 2.",
+        "goal": "What rank do you want to reach?",
+        "agent": "Which agent do you want to focus on?",
+    }
+    AGENT_HEARD = {"cipher": "Cypher", "sifer": "Cypher", "kay o": "Kayo", "k o": "Kayo", "kayo": "Kayo",
+                   "rayna": "Reyna", "raina": "Reyna", "jet": "Jett", "gecko": "Gekko", "kill joy": "Killjoy",
+                   "dead lock": "Deadlock", "vice": "Vyse", "so va": "Sova", "brim": "Brimstone",
+                   "tay ho": "Tejo", "way lay": "Waylay", "harbour": "Harbor", "your oo": "Yoru", "yo ru": "Yoru"}
+
+    def _journey_command(self, arg):
+        r = self.routine
+        if r is None:
+            self._say("The journey works only in the live coach.")
+            return
+        r.reload_settings()
+        from . import history
+
+        if arg == "status":
+            entries = history.load(os.path.join(self.report.out_dir, "history.jsonl"))
+            self._say(r.journey_line(entries))
+            return
+        if arg == "start" and (r.data.get("journey") or {}).get("started"):
+            self._say(f"You are already on a journey: day {r.day()} of 30, {r.data.get('rank')} to "
+                      f"{r.data.get('goal')}. To start again, say Friday, start a new journey.")
+            return
+        self.journey_ask = {"step": "rank", "tries": 0, "t": self.now}
+        print("[journey] Asking the journey questions.")
+        self._journey_ask("Let's start your journey. " + self.JOURNEY_QUESTIONS["rank"])
+
+    def _journey_ask(self, text):
+        self._say(text)
+        self.follow_up_due = True
+        self.follow_up_override = 15.0          # Time to think about the answer.
+
+    def _journey_answer(self, text):
+        from .routine import parse_rank, rank_gap
+        from .trackers import find_agent
+
+        ask = self.journey_ask
+        low = text.lower().strip()
+        if low in ("cancel", "stop", "never mind", "nevermind", "forget it", "cancel that"):
+            self.journey_ask = None
+            self._say("Journey cancelled.")
+            return None
+        step = ask["step"]
+        ask["t"] = self.now
+        value = None
+        if step in ("rank", "goal"):
+            value = parse_rank(text)
+            if value and step == "goal":
+                gap = rank_gap(ask["rank"], value)
+                if gap is not None and gap <= 0:
+                    return self._journey_retry(f"{value} is not above {ask['rank']}. What rank do you want to reach?")
+        else:
+            for heard, name in self.AGENT_HEARD.items():
+                if f" {heard} " in f" {low} ":
+                    value = name
+                    break
+            if not value:
+                value = (find_agent(text) or (None, None))[0]
+        if not value:
+            hint = {"rank": "Say a rank, for example Bronze 2.", "goal": "Say a rank, for example Silver 2.",
+                    "agent": "Say an agent name, for example Cypher."}[step]
+            return self._journey_retry(f"I did not catch that. {hint}")
+        ask[step] = value
+        ask["tries"] = 0
+        if step == "rank":
+            ask["step"] = "goal"
+            self._journey_ask(f"{value}. " + self.JOURNEY_QUESTIONS["goal"])
+        elif step == "goal":
+            ask["step"] = "agent"
+            self._journey_ask(f"{value}. " + self.JOURNEY_QUESTIONS["agent"])
+        else:
+            self.journey_ask = None
+            self.routine.start_journey(ask["rank"], ask["goal"], value)
+            gap = rank_gap(ask["rank"], ask["goal"])
+            text = (f"Your journey: {ask['rank']} to {ask['goal']}, on {value}. That is {gap} rank"
+                    f"{'s' if gap != 1 else ''}. Day 1 of 30 starts today. ")
+            p = self.routine.day_plan()
+            if p:
+                text += f"Today's focus: {p['focus']}. {p['action']} "
+            text += "Tell me when you rank up. Say Friday, I ranked up to, then your rank."
+            print(f"[journey] Started: {ask['rank']} to {ask['goal']}, {value}.")
+            self.routine.once("intro")             # The intro is in this answer: do not say it again today.
+            self._say(text)
+        return None
+
+    def _journey_retry(self, text):
+        ask = self.journey_ask
+        ask["tries"] += 1
+        if ask["tries"] >= 3:
+            self.journey_ask = None
+            self._say("Let's do this later. You can also type it on the Journey page.")
+            return None
+        self._journey_ask(text)
+        return None
 
     def _derank_question(self, n, won, stats):
         """One derank question or reminder for this round end, or None (Slayerkey's three derank principles)."""
@@ -1304,14 +1409,32 @@ class Session:
     CHAT = "\x00chat:"                   # ... and "Hey Bruce" (chat mode) with this.
     # In chat mode these still work as commands. Anything else is chat.
     CHAT_COMMANDS = {"wake", "mute", "unmute", "help", "repeat", "replay", "slowmo", "challenge", "mark", "personality",
-                     "strafe_game", "lesson", "warmup_guide", "next", "twoss_stats", "set_focus", "plan", "journal", "warmup", "checkin",
+                     "strafe_game", "lesson", "warmup_guide", "journey", "rank_update", "next", "twoss_stats", "set_focus", "plan", "journal", "warmup", "checkin",
                      "remember", "forget", "profile", "roast", "hype_me", "rate", "recap", "intro", "outro"}
     IGNORE_FOLLOW_UPS = {"ok", "okay", "yeah", "yes", "no", "thanks", "thank you", "cheers", "cool", "nice", "huh",
                          "right", "alright", "sure", "mm", "the", "a"}
 
+    def take_follow_up_s(self):
+        """The length of the next follow-up window. main.py calls it when it opens the window."""
+        s, self.follow_up_override = (self.follow_up_override or self.follow_up_s), None
+        return s
+
     def command(self, t, text):
         """Handle one spoken command. Text is what came after the wake word."""
         self.now = max(self.now, t)
+        if self.journey_ask is not None:
+            follow = text.startswith(self.FOLLOW_UP)
+            raw = text[len(self.FOLLOW_UP):].strip() if follow else text
+            raw = raw[len(self.CHAT):].strip() if raw.startswith(self.CHAT) else raw
+            said = set((self.last_said or "").lower().replace(",", " ").replace(".", " ").replace("?", " ").split())
+            words = raw.lower().split()
+            if follow and words and said and sum(w in said for w in words) / len(words) >= 0.6:
+                print(f"[heard] '{raw}' -> ignored (the coach's own voice)")
+                return None
+            names = [n for n, _, _ in available(include_adult=True)]
+            if follow or parse(raw, names)[0] in ("unknown", "chat", "rank_update"):
+                print(f"[heard] journey answer: '{raw}'")
+                return self._journey_answer(raw)
         chat = False
         if text.startswith(self.FOLLOW_UP):
             text = text[len(self.FOLLOW_UP):].strip()
@@ -1353,6 +1476,15 @@ class Session:
             self._next_command()
         elif intent == "twoss_stats":
             self._twoss_stats()
+        elif intent == "journey":
+            self._journey_command(arg)
+        elif intent == "rank_update":
+            if self.routine:
+                text = self.routine.set_rank(arg)
+                print(f"[journey] {text}")
+                self._say(text)
+            else:
+                self._say("The journey works only in the live coach.")
         elif intent in ("set_focus", "plan", "journal", "warmup", "checkin"):
             self._routine_command(intent, arg)
         elif intent in ("remember", "forget", "profile"):

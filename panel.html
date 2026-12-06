@@ -149,6 +149,7 @@
     <button data-p="voice"><span class="ico">&#127908;</span>Voice &amp; mic</button>
     <button data-p="ai"><span class="ico">&#10022;</span>AI coach</button>
     <button data-p="settings"><span class="ico">&#9881;</span>Settings</button>
+    <button data-p="journey"><span class="ico">&#9650;</span>Journey</button>
     <button data-p="routine"><span class="ico">&#128197;</span>Routine</button>
     <button data-p="reports"><span class="ico">&#9776;</span>Reports</button>
     <button data-p="commands"><span class="ico">&#128483;</span>Commands</button>
@@ -351,6 +352,12 @@
     </section>
 
     <!-- REPORTS -->
+    <section class="page" id="p-journey">
+      <h1>Your journey</h1>
+      <p class="sub">Say "Friday, start my journey" and answer the coach's three questions, or fill in the form. Say "Friday, I ranked up to Silver 1" when your rank changes.</p>
+      <div id="jyBody"></div>
+    </section>
+
     <section class="page" id="p-routine">
       <h1>30-day routine</h1>
       <p class="sub">Based on Slayerkey's SkyHigh Routine. Set your start date, and the coach follows the plan: it says the day's focus at the first start of the day, reminds you of your session focus between rounds, asks the reset questions after a block of games, and keeps your stop rule.</p>
@@ -498,6 +505,7 @@ function go(page) {
   if (page === "settings") { loadSettings(); loadVoice(); loadEleven(); }
   if (page === "reports") loadReports();
   if (page === "routine") loadRoutine();
+  if (page === "journey") loadJourney();
   if (page === "help") loadHelp();
   if (page === "ai") loadAI();
   if (page === "personality") renderPersonalities();
@@ -587,6 +595,44 @@ document.addEventListener("click", (e) => {
   const notes = { install_tesseract: "Click Yes if Windows asks. Keep the default install folder." };
   runTask(b.dataset.run, { title: titles[b.dataset.run], note: notes[b.dataset.run] || "" });
 });
+
+// ---------- journey ----------
+const RANK_LIST = ["Iron 1","Iron 2","Iron 3","Bronze 1","Bronze 2","Bronze 3","Silver 1","Silver 2","Silver 3","Gold 1","Gold 2","Gold 3","Platinum 1","Platinum 2","Platinum 3","Diamond 1","Diamond 2","Diamond 3","Ascendant 1","Ascendant 2","Ascendant 3","Immortal 1","Immortal 2","Immortal 3","Radiant"];
+const rankOptions = (sel) => RANK_LIST.map((r) => `<option${r === sel ? " selected" : ""}>${r}</option>`).join("");
+async function loadJourney() {
+  const J = await api("/api/journey"); if (!J) return;
+  if (!J.started) {
+    $("jyBody").innerHTML = `<div class="card"><h2>Start your journey</h2>
+      <div class="srow"><label>Current rank</label><div class="ctl"><select id="jyRank">${rankOptions("Bronze 2")}</select></div></div>
+      <div class="srow"><label>Goal rank</label><div class="ctl"><select id="jyGoal">${rankOptions("Silver 2")}</select></div></div>
+      <div class="srow"><label>Agent to focus on</label><div class="ctl"><input type="text" id="jyAgent" placeholder="Cypher"></div></div>
+      <button class="btn primary" id="jyStart">Start my journey</button></div>`;
+    $("jyStart").onclick = async () => { if (await api("/api/journey/start", { rank: $("jyRank").value, goal: $("jyGoal").value, agent: $("jyAgent").value })) { toast("Journey started. Day 1 is today."); loadJourney(); } };
+    return;
+  }
+  const i = J.idx, span = Math.max(1, (i.goal ?? 0) - (i.start ?? 0)), pct = Math.max(0, Math.min(100, Math.round(100 * ((i.now ?? i.start) - i.start) / span)));
+  const rec = J.record, mg = J.main_agent_games;
+  const steps = RANK_LIST.slice(Math.min(i.start, i.now ?? i.start), (i.goal ?? i.start) + 1);
+  $("jyBody").innerHTML = `
+    <div class="card">
+      <h2>${esc(J.start_rank)} &rarr; ${esc(J.goal)} <span class="note">· ${esc(J.agent || "")} · day ${J.day} of ${J.days}</span></h2>
+      <div style="display:flex; gap:4px; margin:14px 0 6px">${steps.map((r) => { const k = RANK_LIST.indexOf(r); const on = k <= (i.now ?? i.start); return `<div title="${r}" style="flex:1; height:14px; border-radius:4px; background:${on ? "var(--accent)" : "var(--panel2)"}; outline:${k === i.now ? "2px solid var(--text)" : "none"}"></div>`; }).join("")}</div>
+      <p>Now: <b>${esc(J.rank)}</b> · ${pct}% of the way · ${Math.max(0, (i.goal ?? 0) - (i.now ?? 0))} rank${(i.goal - i.now) === 1 ? "" : "s"} to go</p>
+      <div style="display:flex; gap:8px; align-items:center"><select id="jyNew" style="max-width:200px">${rankOptions(J.rank)}</select><button class="btn" id="jySet" style="white-space:nowrap">Update my rank</button></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>Since the start</h2>
+        <p>${rec.played ? `<b>${rec.won}</b> wins, <b>${rec.lost}</b> losses (${rec.rate}% win rate)` : "No matches yet."}</p>
+        <p class="note">${mg.with_agent ? `${mg.on_main} of ${mg.with_agent} matches on ${esc(J.agent || "your main agent")}.` : ""} Plan days done: ${J.done_days} of ${J.days}.</p>
+        <h2>Rank history</h2><ul>${J.ranks.slice().reverse().map((r) => `<li>${esc(r.date)}: ${esc(r.rank)}</li>`).join("")}</ul>
+      </div>
+      <div class="card"><h2>Your habits: start vs now</h2>
+        ${J.trend.length ? `<p class="note">Your first ${J.trend_n} matches of the journey against your last ${J.trend_n}.</p><div class="md"><table><thead><tr><th>Habit</th><th>Start</th><th>Now</th><th></th></tr></thead><tbody>${J.trend.map((x) => `<tr><td>${esc(x.label)}</td><td>${x.first}${x.percent ? "%" : ""}</td><td>${x.last}${x.percent ? "%" : ""}</td><td>${x.better === null ? "" : x.better ? "&#9650; better" : "&#9660; worse"}</td></tr>`).join("")}</tbody></table></div>` : '<p class="note">Play 2 matches to see your habits change.</p>'}
+      </div>
+    </div>
+    <p class="note">To start again, say "Friday, start a new journey".</p>`;
+  $("jySet").onclick = async () => { const r = await api("/api/journey/rank", { rank: $("jyNew").value }); if (r) { toast(r.said); loadJourney(); } };
+}
 
 // ---------- 30-day routine ----------
 let RT = null;

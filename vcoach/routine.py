@@ -32,8 +32,47 @@ DEFAULTS = {
     "done_days": [],
     "sessions": [],
     "checkins": {},              # week number (as text) -> {"improved", "repeating", "next", "feedback"}
+    "journey": {},               # {"started", "start_rank", "goal", "agent", "ranks": [{"date", "rank"}]}
     "derank": "auto",            # The derank principle to work on: "auto" (one each week), a key of DERANK, or "all".
 }
+
+# Ranks, lowest first. "Radiant" has no number.
+TIERS = ["Iron", "Bronze", "Silver", "Gold", "Platinum", "Diamond", "Ascendant", "Immortal"]
+RANKS = [f"{t} {n}" for t in TIERS for n in (1, 2, 3)] + ["Radiant"]
+_NUM = {"1": 1, "one": 1, "won": 1, "2": 2, "two": 2, "to": 2, "too": 2, "3": 3, "three": 3, "tree": 3, "free": 3}
+_TIER_WORDS = {"iron": "Iron", "bronze": "Bronze", "silver": "Silver", "gold": "Gold", "platinum": "Platinum",
+               "plat": "Platinum", "diamond": "Diamond", "dia": "Diamond", "ascendant": "Ascendant",
+               "ascendent": "Ascendant", "immortal": "Immortal", "radiant": "Radiant"}
+
+
+def parse_rank(text):
+    """ "bronze two", "Silver 1", "plat 3", "radiant" -> "Bronze 2" ... or None."""
+    words = str(text or "").lower().replace(",", " ").replace(".", " ").split()
+    for i, w in enumerate(words):
+        tier = _TIER_WORDS.get(w)
+        if not tier:
+            continue
+        if tier == "Radiant":
+            return "Radiant"
+        for nxt in words[i + 1:i + 3]:
+            if nxt in _NUM:
+                return f"{tier} {_NUM[nxt]}"
+        return f"{tier} 1" if len(words) == i + 1 else None
+    return None
+
+
+def rank_index(rank):
+    try:
+        return RANKS.index(str(rank).strip().title().replace("Of", "of"))
+    except ValueError:
+        return None
+
+
+def rank_gap(rank, goal):
+    """How many rank steps from rank to goal (negative: past it), or None."""
+    a, b = rank_index(rank), rank_index(goal)
+    return None if a is None or b is None else b - a
+
 
 # The three derank principles from Slayerkey's routine video. Questions and reminders only: never tactics.
 DERANK = {
@@ -139,6 +178,97 @@ class Routine:
         wk = self.plan["weeks"].get(w, {})
         return {"day": day, "week": w, "week_name": wk.get("name", ""), "base": wk.get("base", ""),
                 "focus": d.get("focus", ""), "action": d.get("action", ""), "done": day in self.data["done_days"]}
+
+    # --- the journey ---
+    def start_journey(self, rank, goal, agent):
+        """Start a new journey: day 1 is today. The plan settings take the same values."""
+        today = self.today().isoformat()
+        self.data.update(start_date=today, rank=rank, goal=goal, main_agent=agent or "", done_days=[], checkins={})
+        self.data["journey"] = {"started": today, "start_rank": rank, "goal": goal, "agent": agent or "",
+                                "ranks": [{"date": today, "rank": rank}]}
+        self.save()
+
+    def set_rank(self, rank):
+        """A new current rank (a rank up or a derank). Returns the line for the coach."""
+        old = self.data.get("rank")
+        self.data["rank"] = rank
+        j = self.data.setdefault("journey", {})
+        j.setdefault("ranks", []).append({"date": self.today().isoformat(), "rank": rank})
+        self.save()
+        step = rank_gap(old, rank) if old else None
+        goal = self.data.get("goal")
+        gap = rank_gap(rank, goal) if goal else None
+        text = f"Rank saved: {rank}."
+        if step and step > 0:
+            text = f"{rank}. Nice, that is {step} rank{'s' if step != 1 else ''} up."
+        elif step and step < 0:
+            text = f"{rank} saved. A derank is part of the climb. Keep to the plan."
+        if gap is not None:
+            if gap <= 0:
+                text += f" You reached your goal, {goal}! Set a new goal on the Journey page."
+            else:
+                text += f" {gap} more to {goal}."
+        return text
+
+    def journey_line(self, entries=None):
+        """ "How's my journey?" """
+        j = self.data.get("journey") or {}
+        if not j.get("started"):
+            return "You have no journey yet. Say Friday, start my journey."
+        day, rank, goal = self.day(), self.data.get("rank"), self.data.get("goal")
+        text = f"Day {day} of {DAYS}. You started at {j.get('start_rank')}, you are {rank} now, and your goal is {goal}."
+        gap = rank_gap(rank, goal)
+        if gap is not None and gap > 0:
+            text += f" {gap} rank{'s' if gap != 1 else ''} to go."
+        if entries is not None:
+            from . import history
+
+            games = [e for e in history.matches(entries) if e.get("date", "")[:10] >= j["started"]
+                     and e.get("result") in ("VICTORY", "DEFEAT")]
+            if games:
+                won = sum(e["result"] == "VICTORY" for e in games)
+                text += f" Since the start: {won} wins and {len(games) - won} losses."
+        return text
+
+    def journey_info(self, entries):
+        """Everything the Journey page shows."""
+        from . import history
+
+        j = dict(self.data.get("journey") or {})
+        if not j.get("started"):
+            return {"started": None}
+        rank, goal = self.data.get("rank"), self.data.get("goal")
+        a, b, c = rank_index(j.get("start_rank")), rank_index(rank), rank_index(goal)
+        games = [e for e in history.matches(entries) if e.get("date", "")[:10] >= j["started"]]
+        played = [e for e in games if e.get("result") in ("VICTORY", "DEFEAT")]
+        won = sum(e["result"] == "VICTORY" for e in played)
+        agent = (self.data.get("main_agent") or "").lower()
+        on_main = sum(1 for e in games if agent and str(e.get("agent", "")).lower() == agent)
+        with_agent = sum(1 for e in games if e.get("agent"))
+        trend = []
+        if len(games) >= 2:
+            k = max(1, min(5, len(games) // 2))
+            first, last = games[:k], games[-k:]
+            for name, (label, _, smaller_better, _) in history.METRICS.items():
+                def avg(group):
+                    vals = [history.rates(e)[name] for e in group]
+                    vals = [v for v in vals if v is not None]
+                    return round(sum(vals) / len(vals), 1) if vals else None
+                x, y = avg(first), avg(last)
+                if x is None or y is None:
+                    continue
+                better = (y < x) if smaller_better else (y > x)
+                trend.append({"label": label, "first": x, "last": y, "better": better if x != y else None,
+                              "percent": name in history.PERCENT})
+        return {"started": j["started"], "day": self.day(), "days": DAYS, "start_rank": j.get("start_rank"),
+                "rank": rank, "goal": goal, "agent": self.data.get("main_agent"),
+                "ranks": j.get("ranks", []), "ladder": RANKS,
+                "idx": {"start": a, "now": b, "goal": c},
+                "record": {"played": len(played), "won": won, "lost": len(played) - won,
+                           "rate": round(100 * won / len(played)) if played else None},
+                "main_agent_games": {"on_main": on_main, "with_agent": with_agent},
+                "trend": trend, "trend_n": max(1, min(5, len(games) // 2)) if len(games) >= 2 else 0,
+                "done_days": len(self.data.get("done_days") or [])}
 
     def derank_keys(self):
         """The derank principles in use: one each week ("auto"), one you picked, or all of them."""

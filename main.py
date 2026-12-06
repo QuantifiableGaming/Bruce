@@ -239,8 +239,9 @@ def run_live(cfg, args):
                 session.command(t, text)
             if session.follow_up_due and listener and not voice.busy():
                 session.follow_up_due = False
-                listener.open_follow_up(session.follow_up_s)
-                print(f"[voice] Listening {session.follow_up_s:g} s for a follow-up question (no \"{coach_name(cfg)}\" needed).")
+                secs = session.take_follow_up_s()
+                listener.open_follow_up(secs)
+                print(f"[voice] Listening {secs:g} s for a follow-up question (no \"{coach_name(cfg)}\" needed).")
             if chat:
                 for user, text in drain(chat.messages):
                     session.chat_message(t, user, text)
@@ -316,8 +317,9 @@ def run_listen(cfg, args):
                 pass
             if session.follow_up_due and not voice.busy():
                 session.follow_up_due = False
-                listener.open_follow_up(session.follow_up_s)
-                print(f"Listening {session.follow_up_s:g} s for a follow-up (no wake word needed).")
+                secs = session.take_follow_up_s()
+                listener.open_follow_up(secs)
+                print(f"Listening {secs:g} s for a follow-up (no wake word needed).")
     except KeyboardInterrupt:
         pass
     listener.stop()

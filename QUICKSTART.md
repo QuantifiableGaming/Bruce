@@ -48,8 +48,8 @@ You can also double-click **Valorant Coach** to start the coach without the pane
 
 ## The 30-day routine (optional)
 
-1. Open the **Routine** page in the Control Panel.
-2. Type your rank, your goal and your main agent. Click **Start today**, then **Save plan**.
+1. Start the coach and say "Friday, start my journey". Answer the three questions: your rank, your goal and your agent. (Or use the **Journey** page in the Control Panel.)
+2. Open the **Routine** page to see the plan for each day.
 3. Before you play, say "Friday, my focus is ..." and "Friday, I feel ...".
 4. In the Range, say "Friday, start the warm-up" (10 minutes). Then play a Deathmatch. Say "Friday, how's my 2SS?" to check your 2SS percent.
 

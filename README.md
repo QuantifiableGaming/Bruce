@@ -426,6 +426,21 @@ After each match, the coach adds one line to `reports\history.jsonl`. The debrie
 
 Reports from before this version are not in the history, because older versions counted some things wrong (deaths, false sprays, moving shots).
 
+## Your journey
+
+Say "Friday, start my journey". The coach asks three questions, and you answer each one without "Friday":
+
+1. "What is your current rank?" For example, "Bronze 2".
+2. "What rank do you want to reach?" It must be above your current rank.
+3. "Which agent do you want to focus on?" For example, "Cypher".
+
+The coach says your journey back to you and starts day 1 of the 30-day routine today. If it does not understand an answer, it asks again (3 tries). Say "cancel" to stop. You can also fill in the form on the **Journey** page of the Control Panel.
+
+- **Rank changes:** say "Friday, I ranked up to Silver 1" (or "my rank is ...", "I deranked to ..."). The coach saves it and says how far you are from your goal.
+- **Progress:** say "Friday, how's my journey?" for the day, your rank against your goal, and your record since the start.
+- **Journey page:** your start rank, current rank and goal on a bar, your rank history, your wins and losses since the start, how many matches you played on your focus agent, and your first matches against your latest ones for each habit (moving shots, sprays, deaths, reloads, 2SS).
+- **Start again:** say "Friday, start a new journey".
+
 ## 30-day routine
 
 The **Routine** page of the Control Panel follows Slayerkey's SkyHigh Routine ("30-Day Valorant Rank-Up Routine"). The plan is in `vcoach\routine_plan.yaml`, and your own data is in `reports\routine.json`.

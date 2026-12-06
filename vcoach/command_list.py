@@ -26,6 +26,13 @@ GROUPS = [
         ("{coach}, forget that", "Removes the last fact.", "forget it, forget the last thing"),
     ]),
     ("30-day routine", [
+        ("{coach}, start my journey", "The coach asks your current rank, your goal rank and the agent you want to "
+                                      "focus on. Answer without \"{coach}\". Day 1 starts today.",
+         "start a new journey"),
+        ("{coach}, I ranked up to Silver 1", "Saves your new rank and says how far you are from "
+                                        "your goal.", "my rank is ..., I deranked to ..."),
+        ("{coach}, how's my journey?", "The day, your rank against your goal, and your record since the start.",
+         "journey progress"),
         ("{coach}, my focus is ...", "Sets your session focus. The coach reminds you between rounds.",
          "focus on ..., I'm focusing on ..."),
         ("{coach}, what's my focus?", "The plan day, its focus and your session focus.", "what's the plan, what day is it"),
